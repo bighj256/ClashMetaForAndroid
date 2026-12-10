@@ -2,16 +2,21 @@ package app
 
 import (
 	"net"
+	"sync"
 	"syscall"
 
 	"cfa/native/platform"
 )
 
+var tunContextMu sync.RWMutex
 var markSocketImpl func(fd int)
 var querySocketUidImpl func(protocol int, source, target string) int
 
 func MarkSocket(fd int) {
-	markSocketImpl(fd)
+	tunContextMu.RLock()
+	fn := markSocketImpl
+	tunContextMu.RUnlock()
+	fn(fd)
 }
 
 func QuerySocketUid(source, target net.Addr) int {
@@ -30,7 +35,10 @@ func QuerySocketUid(source, target net.Addr) int {
 		return platform.QuerySocketUidFromProcFs(source, target)
 	}
 
-	return querySocketUidImpl(protocol, source.String(), target.String())
+	tunContextMu.RLock()
+	fn := querySocketUidImpl
+	tunContextMu.RUnlock()
+	return fn(protocol, source.String(), target.String())
 }
 
 func ApplyTunContext(markSocket func(fd int), querySocketUid func(int, string, string) int) {
@@ -42,8 +50,10 @@ func ApplyTunContext(markSocket func(fd int), querySocketUid func(int, string, s
 		querySocketUid = func(int, string, string) int { return -1 }
 	}
 
+	tunContextMu.Lock()
 	markSocketImpl = markSocket
 	querySocketUidImpl = querySocketUid
+	tunContextMu.Unlock()
 }
 
 func init() {

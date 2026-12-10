@@ -78,6 +78,31 @@ Java_com_github_kr328_clash_core_bridge_Bridge_nativeQueryTrafficTotal(JNIEnv *e
     return (jlong) (down_scale_traffic(upload) << 32u | down_scale_traffic(download));
 }
 
+JNIEXPORT jstring JNICALL
+Java_com_github_kr328_clash_core_bridge_Bridge_nativeQueryConnections(JNIEnv *env, jobject thiz) {
+    TRACE_METHOD();
+
+    scoped_string response = queryConnections();
+
+    return new_string(response);
+}
+
+JNIEXPORT jstring JNICALL
+Java_com_github_kr328_clash_core_bridge_Bridge_nativeQueryLogs(JNIEnv *env, jobject thiz) {
+    TRACE_METHOD();
+
+    scoped_string response = queryLogs();
+
+    return new_string(response);
+}
+
+JNIEXPORT void JNICALL
+Java_com_github_kr328_clash_core_bridge_Bridge_nativeClearLogs(JNIEnv *env, jobject thiz) {
+    TRACE_METHOD();
+
+    clearLogs();
+}
+
 JNIEXPORT void JNICALL
 Java_com_github_kr328_clash_core_bridge_Bridge_nativeNotifyDnsChanged(JNIEnv *env, jobject thiz,
                                                                       jstring dns_list) {
@@ -414,6 +439,8 @@ static void call_tun_interface_mark_socket_impl(void *tun_interface, int fd) {
     (*env)->CallVoidMethod(env, (jobject) tun_interface,
                            (jmethodID) m_tun_interface_mark_socket,
                            (jint) fd);
+
+    jni_catch_exception(env);
 }
 
 static int call_tun_interface_query_socket_uid_impl(void *tun_interface, int protocol,
@@ -422,11 +449,17 @@ static int call_tun_interface_query_socket_uid_impl(void *tun_interface, int pro
 
     ATTACH_JNI();
 
-    return (*env)->CallIntMethod(env, (jobject) tun_interface,
-                                 (jmethodID) m_tun_interface_query_socket_uid,
-                                 (jint) protocol,
-                                 (jstring) new_string(source),
-                                 (jstring) new_string(target));
+    int uid = (*env)->CallIntMethod(env, (jobject) tun_interface,
+                                    (jmethodID) m_tun_interface_query_socket_uid,
+                                    (jint) protocol,
+                                    (jstring) new_string(source),
+                                    (jstring) new_string(target));
+
+    if (jni_catch_exception(env)) {
+        return -1;
+    }
+
+    return uid;
 }
 
 static void call_completable_complete_impl(void *completable, const char *exception) {

@@ -3,6 +3,9 @@ package delegate
 import (
 	"errors"
 	"fmt"
+	"os"
+	"path/filepath"
+	"runtime/debug"
 	"strings"
 	"syscall"
 
@@ -17,8 +20,35 @@ import (
 )
 
 var errBlocked = errors.New("blocked")
+var crashOutputFile *os.File
+
+func setupCrashOutput(home string) {
+	if home == "" {
+		return
+	}
+	_ = os.MkdirAll(home, 0o700)
+	crashPath := filepath.Join(home, "go_crash.log")
+	if data, err := os.ReadFile(crashPath); err == nil && len(data) > 0 {
+		_ = os.WriteFile(filepath.Join(home, "go_crash_last.log"), data, 0o600)
+		preview := string(data)
+		if len(preview) > 2048 {
+			preview = preview[:2048]
+		}
+		log.Errorln("[CRASH_PREV] Previous Go crash detected:\n%s", preview)
+	}
+	f, err := os.OpenFile(crashPath, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o600)
+	if err != nil {
+		return
+	}
+	if err := debug.SetCrashOutput(f, debug.CrashOptions{}); err == nil {
+		crashOutputFile = f
+	} else {
+		_ = f.Close()
+	}
+}
 
 func Init(home, versionName, gitVersion string, platformVersion int) {
+	setupCrashOutput(home)
 	log.Infoln("Init core, home: %s, versionName: %s, gitVersion: %s, platformVersion: %d", home, versionName, gitVersion, platformVersion)
 	constant.SetHomeDir(home)
 	// gitVersion = ${CURRENT_BRANCH}_${COMMIT_HASH}_${COMPILE_TIME}
@@ -40,6 +70,9 @@ func Init(home, versionName, gitVersion string, platformVersion int) {
 		}
 
 		uid := app.QuerySocketUid(metadata.RawSrcAddr, metadata.RawDstAddr)
+		if uid >= 0 {
+			metadata.Uid = uint32(uid)
+		}
 		pkg := app.QueryAppByUid(uid)
 
 		log.Debugln("[PKG] %s --> %s by %d[%s]", metadata.SourceAddress(), metadata.RemoteAddress(), uid, pkg)

@@ -11,6 +11,7 @@ import (
 	"cfa/native/common"
 
 	"github.com/metacubex/mihomo/common/utils"
+	P "github.com/metacubex/mihomo/component/process"
 	"github.com/metacubex/mihomo/config"
 	C "github.com/metacubex/mihomo/constant"
 	"github.com/metacubex/mihomo/log"
@@ -51,6 +52,7 @@ func patchExternalController(cfg *config.RawConfig, _ string) error {
 func patchGeneral(cfg *config.RawConfig, profileDir string) error {
 	cfg.Interface = ""
 	cfg.RoutingMark = 0
+	cfg.FindProcessMode = P.FindProcessAlways
 	if cfg.ExternalController != "" || cfg.ExternalControllerTLS != "" {
 		cfg.ExternalUI = profileDir + "/ui"
 	}

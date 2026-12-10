@@ -37,6 +37,11 @@ func queryTotal(upload, download *C.uint64_t) {
 	*download = C.uint64_t(down)
 }
 
+//export queryConnections
+func queryConnections() *C.char {
+	return marshalJson(tunnel.Connections())
+}
+
 //export queryGroupNames
 func queryGroupNames(excludeNotSelectable C.int) *C.char {
 	return marshalJson(tunnel.QueryProxyGroupNames(excludeNotSelectable != 0))
@@ -71,6 +76,7 @@ func healthCheck(completable unsafe.Pointer, name C.c_string) {
 		tunnel.HealthCheck(name)
 
 		C.complete(completable, nil)
+		C.release_object(completable)
 	}(C.GoString(name))
 }
 

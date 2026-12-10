@@ -4,8 +4,15 @@ import android.content.Context
 import com.github.kr328.clash.common.log.Log
 import com.github.kr328.clash.core.Clash
 import com.github.kr328.clash.core.model.*
+import com.github.kr328.clash.service.data.ConnectionRecordStore
+import com.github.kr328.clash.service.data.ProxyHistorySnapshot
 import com.github.kr328.clash.service.data.Selection
 import com.github.kr328.clash.service.data.SelectionDao
+import com.github.kr328.clash.service.data.TrafficHistorySnapshot
+import com.github.kr328.clash.service.data.TrafficHistoryStore
+import com.github.kr328.clash.service.data.TrafficStatsStore
+import com.github.kr328.clash.service.data.TrafficStatsSummary
+import kotlinx.serialization.json.Json
 import com.github.kr328.clash.service.remote.IClashManager
 import com.github.kr328.clash.service.remote.ILogObserver
 import com.github.kr328.clash.service.store.ServiceStore
@@ -24,6 +31,58 @@ class ClashManager(private val context: Context) : IClashManager,
 
     override fun queryTrafficTotal(): Long {
         return Clash.queryTrafficTotal()
+    }
+
+    override fun queryTrafficNow(): Long {
+        return Clash.queryTrafficNow()
+    }
+
+    override fun queryTrafficHistoryJson(): String {
+        if (StatusProvider.serviceRunning && TrafficHistoryStore.isEmpty()) {
+            runCatching {
+                TrafficHistoryStore.record(Clash.queryTrafficNow(), Clash.queryTrafficTotal())
+            }
+        }
+        return TrafficHistorySnapshot.toJson(TrafficHistoryStore.snapshot())
+    }
+
+    override fun queryTrafficStatsJson(): String {
+        val summary = TrafficStatsStore.get(context).querySummary()
+        return Json.encodeToString(TrafficStatsSummary.serializer(), summary)
+    }
+
+    override fun clearTrafficStats() {
+        TrafficStatsStore.get(context).clearAll()
+    }
+
+    override fun queryConnectionsJson(): String {
+        if (StatusProvider.serviceRunning) {
+            runCatching {
+                ConnectionRecordStore.syncAndPersist(context, Clash.queryConnections())
+            }
+        }
+        return ConnectionInfo.listToJson(ConnectionRecordStore.querySnapshot(context).recentConnections)
+    }
+
+    override fun queryProxyHistoryJson(): String {
+        if (StatusProvider.serviceRunning) {
+            runCatching {
+                ConnectionRecordStore.syncAndPersist(context, Clash.queryConnections())
+            }
+        }
+        return ProxyHistorySnapshot.toJson(ConnectionRecordStore.querySnapshot(context))
+    }
+
+    override fun clearConnectionHistory() {
+        ConnectionRecordStore.clear(context)
+    }
+
+    override fun queryLogsJson(): String {
+        return Clash.queryLogsJson()
+    }
+
+    override fun clearLogs() {
+        Clash.clearLogs()
     }
 
     override fun queryProxyGroupNames(excludeNotSelectable: Boolean): List<String> {

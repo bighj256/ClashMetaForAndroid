@@ -50,6 +50,22 @@ object Clash {
         return Bridge.nativeQueryTrafficTotal()
     }
 
+    fun queryConnectionsJson(): String {
+        return Bridge.nativeQueryConnections()
+    }
+
+    fun queryConnections(): List<ConnectionInfo> {
+        return ConnectionInfo.listFromJson(Bridge.nativeQueryConnections())
+    }
+
+    fun queryLogsJson(): String {
+        return Bridge.nativeQueryLogs()
+    }
+
+    fun clearLogs() {
+        Bridge.nativeClearLogs()
+    }
+
     fun notifyDnsChanged(dns: List<String>) {
         Bridge.nativeNotifyDnsChanged(dns.toSet().joinToString(separator = ","))
     }

@@ -1,0 +1,195 @@
+package com.github.kr328.clash.service.data
+
+import android.content.Context
+import com.github.kr328.clash.core.model.ConnectionInfo
+import com.github.kr328.clash.service.store.ServiceStore
+import java.util.concurrent.ConcurrentHashMap
+
+object ConnectionRecordStore {
+    private data class TrackedLive(
+        val profileId: String,
+        val packageKey: String,
+        val policyGroup: String,
+        var lastUpload: Long,
+        var lastDownload: Long,
+    )
+
+    private val trackedLive = HashMap<String, TrackedLive>()
+    private val uidPkgCache = ConcurrentHashMap<Int, String>()
+    private var lastSyncedProfileId: String? = null
+
+    private fun currentProfileId(context: Context): String {
+        return runCatching {
+            ServiceStore(context).activeProfile?.toString().orEmpty()
+        }.getOrDefault("")
+    }
+
+    private fun resolvePackageKey(context: Context, conn: ConnectionInfo): String {
+        val proc = conn.process.trim()
+        if (proc.isNotBlank() && proc.contains('.')) {
+            return proc
+        }
+        if (conn.uid > 0) {
+            val cached = uidPkgCache.getOrPut(conn.uid) {
+                runCatching {
+                    context.packageManager.getPackagesForUid(conn.uid)?.firstOrNull()
+                }.getOrNull().orEmpty()
+            }
+            if (cached.isNotBlank()) return cached
+            return if (proc.isNotBlank()) proc else "uid:${conn.uid}"
+        }
+        return proc.ifBlank { "system" }
+    }
+
+    @Synchronized
+    fun syncAndPersist(context: Context, live: List<ConnectionInfo>) {
+        val profileId = currentProfileId(context)
+        if (lastSyncedProfileId != null && lastSyncedProfileId != profileId) {
+            trackedLive.clear()
+        }
+        lastSyncedProfileId = profileId
+
+        val nowMs = System.currentTimeMillis()
+        val activeIds = HashSet<String>(live.size * 2)
+
+        val aggDeltas = LinkedHashMap<Pair<String, String>, AppGroupDelta>()
+        val changedConnections = ArrayList<ConnectionInfo>()
+
+        for (rawConn in live) {
+            if (rawConn.id.isBlank()) continue
+            activeIds.add(rawConn.id)
+
+            val pkgKey = resolvePackageKey(context, rawConn)
+            val normalizedConn = if (rawConn.process.isBlank() && pkgKey != "system" && !pkgKey.startsWith("uid:")) {
+                rawConn.copy(process = pkgKey, active = true)
+            } else {
+                rawConn.copy(active = true)
+            }
+
+            val group = normalizedConn.policyGroup
+            val prev = trackedLive[normalizedConn.id]?.takeIf { it.profileId == profileId }
+
+            val isNew = prev == null
+            val deltaUp = if (prev == null) {
+                normalizedConn.upload.coerceAtLeast(0L)
+            } else {
+                (normalizedConn.upload - prev.lastUpload).coerceAtLeast(0L)
+            }
+            val deltaDown = if (prev == null) {
+                normalizedConn.download.coerceAtLeast(0L)
+            } else {
+                (normalizedConn.download - prev.lastDownload).coerceAtLeast(0L)
+            }
+
+            if (prev == null) {
+                trackedLive[normalizedConn.id] = TrackedLive(
+                    profileId = profileId,
+                    packageKey = pkgKey,
+                    policyGroup = group,
+                    lastUpload = normalizedConn.upload,
+                    lastDownload = normalizedConn.download,
+                )
+            } else {
+                prev.lastUpload = maxOf(prev.lastUpload, normalizedConn.upload)
+                prev.lastDownload = maxOf(prev.lastDownload, normalizedConn.download)
+            }
+
+            if (isNew || deltaUp > 0L || deltaDown > 0L) {
+                changedConnections.add(normalizedConn)
+
+                val aggKey = pkgKey to group
+                val existing = aggDeltas[aggKey]
+                if (existing == null) {
+                    aggDeltas[aggKey] = AppGroupDelta(
+                        packageKey = pkgKey,
+                        uid = normalizedConn.uid,
+                        policyGroup = group,
+                        isProxied = normalizedConn.isProxied,
+                        isDirect = normalizedConn.isDirect,
+                        isReject = normalizedConn.isReject,
+                        uploadDelta = deltaUp,
+                        downloadDelta = deltaDown,
+                        newConnDelta = if (isNew) 1 else 0,
+                        lastRule = normalizedConn.ruleDisplay.takeIf { it != "-" }.orEmpty(),
+                        lastNode = normalizedConn.outboundNode,
+                        lastHost = normalizedConn.targetDisplay.takeIf { it != "-" }.orEmpty(),
+                        lastSeen = nowMs,
+                    )
+                } else {
+                    aggDeltas[aggKey] = existing.copy(
+                        isProxied = existing.isProxied || normalizedConn.isProxied,
+                        isDirect = existing.isDirect || normalizedConn.isDirect,
+                        isReject = existing.isReject || normalizedConn.isReject,
+                        uploadDelta = existing.uploadDelta + deltaUp,
+                        downloadDelta = existing.downloadDelta + deltaDown,
+                        newConnDelta = existing.newConnDelta + if (isNew) 1 else 0,
+                        lastRule = normalizedConn.ruleDisplay.takeIf { it != "-" } ?: existing.lastRule,
+                        lastNode = normalizedConn.outboundNode.ifBlank { existing.lastNode },
+                        lastHost = normalizedConn.targetDisplay.takeIf { it != "-" } ?: existing.lastHost,
+                        lastSeen = nowMs,
+                    )
+                }
+            }
+        }
+
+        val iterator = trackedLive.entries.iterator()
+        while (iterator.hasNext()) {
+            val entry = iterator.next()
+            if (entry.key !in activeIds || entry.value.profileId != profileId) {
+                iterator.remove()
+            }
+        }
+
+        if (aggDeltas.isNotEmpty() || changedConnections.isNotEmpty()) {
+            AppTrafficHistoryStore.get(context).recordBatch(
+                profileId = profileId,
+                deltas = aggDeltas.values.toList(),
+                connectionsToUpsert = changedConnections,
+                nowMs = nowMs,
+            )
+        }
+    }
+
+    @Synchronized
+    fun markAllInactive() {
+        trackedLive.clear()
+    }
+
+    @Synchronized
+    fun querySnapshot(context: Context): ProxyHistorySnapshot {
+        val profileId = currentProfileId(context)
+        val activeCounts = HashMap<Pair<String, String>, Int>()
+        val activeIds = HashSet<String>()
+        for ((connId, entry) in trackedLive) {
+            if (entry.profileId == profileId) {
+                val key = entry.packageKey to entry.policyGroup
+                activeCounts[key] = (activeCounts[key] ?: 0) + 1
+                activeIds.add(connId)
+            }
+        }
+        val store = AppTrafficHistoryStore.get(context)
+        return ProxyHistorySnapshot(
+            profileId = profileId,
+            appGroupStats = store.queryAppGroupStats(profileId, activeCounts),
+            recentConnections = store.queryRecentConnections(profileId, activeIds),
+        )
+    }
+
+    @Synchronized
+    fun syncAndSnapshot(context: Context, live: List<ConnectionInfo>): List<ConnectionInfo> {
+        syncAndPersist(context, live)
+        return querySnapshot(context).recentConnections
+    }
+
+    @Synchronized
+    fun clear(context: Context) {
+        val profileId = currentProfileId(context)
+        val iterator = trackedLive.entries.iterator()
+        while (iterator.hasNext()) {
+            if (iterator.next().value.profileId == profileId) {
+                iterator.remove()
+            }
+        }
+        AppTrafficHistoryStore.get(context).clearProfile(profileId)
+    }
+}

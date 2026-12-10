@@ -10,11 +10,42 @@ fun Traffic.trafficDownload(): String {
     return trafficString(scaleTraffic(this and 0xFFFFFFFF))
 }
 
+fun Traffic.trafficUploadBytes(): Long {
+    return rawBytes(this ushr 32)
+}
+
+fun Traffic.trafficDownloadBytes(): Long {
+    return rawBytes(this and 0xFFFFFFFF)
+}
+
 fun Traffic.trafficTotal(): String {
     val upload = scaleTraffic(this ushr 32)
     val download = scaleTraffic(this and 0xFFFFFFFF)
 
     return trafficString(upload + download)
+}
+
+fun Long.formatTrafficBytes(): String {
+    val b = if (this < 0L) 0L else this
+    return when {
+        b >= 1024L * 1024L * 1024L -> String.format("%.2f GiB", b.toDouble() / (1024.0 * 1024.0 * 1024.0))
+        b >= 1024L * 1024L -> String.format("%.2f MiB", b.toDouble() / (1024.0 * 1024.0))
+        b >= 1024L -> String.format("%.2f KiB", b.toDouble() / 1024.0)
+        else -> "$b B"
+    }
+}
+
+private fun rawBytes(value: Long): Long {
+    val type = (value ushr 30) and 0x3
+    val data = value and 0x3FFFFFFF
+
+    return when (type) {
+        0L -> data
+        1L -> data * 1024L / 100L
+        2L -> data * 1024L * 1024L / 100L
+        3L -> data * 1024L * 1024L * 1024L / 100L
+        else -> 0L
+    }
 }
 
 private fun trafficString(scaled: Long): String {

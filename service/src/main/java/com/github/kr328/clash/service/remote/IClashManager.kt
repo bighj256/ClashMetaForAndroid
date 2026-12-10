@@ -8,6 +8,15 @@ import com.github.kr328.kaidl.BinderInterface
 interface IClashManager {
     fun queryTunnelState(): TunnelState
     fun queryTrafficTotal(): Long
+    fun queryTrafficNow(): Long
+    fun queryTrafficHistoryJson(): String
+    fun queryTrafficStatsJson(): String
+    fun clearTrafficStats()
+    fun queryConnectionsJson(): String
+    fun queryProxyHistoryJson(): String
+    fun clearConnectionHistory()
+    fun queryLogsJson(): String
+    fun clearLogs()
     fun queryProxyGroupNames(excludeNotSelectable: Boolean): List<String>
     fun queryProxyGroup(name: String, proxySort: ProxySort): ProxyGroup
     fun queryConfiguration(): UiConfiguration

@@ -42,6 +42,8 @@ class TunService : VpnService(), CoroutineScope by CoroutineScope(Dispatchers.De
         install(AppListCacheModule(self))
         install(TimeZoneModule(self))
         install(SuspendModule(self))
+        install(TrafficStatsModule(self))
+        install(ConnectionTrackerModule(self))
 
         try {
             tun.open()
@@ -98,6 +100,11 @@ class TunService : VpnService(), CoroutineScope by CoroutineScope(Dispatchers.De
         sendClashStarted()
 
         return super.onStartCommand(intent, flags, startId)
+    }
+
+    override fun onRevoke() {
+        Log.w("TunService revoked by system or another VPN")
+        super.onRevoke()
     }
 
     override fun onDestroy() {
