@@ -44,10 +44,21 @@ task("downloadGeoFiles") {
         "https://github.com/MetaCubeX/meta-rules-dat/releases/download/latest/BundleMRS.7z" to "BundleMRS.7z",
     )
 
+    onlyIf {
+        geoFilesUrls.values.any { outputFileName ->
+            val f = file("$geoFilesDownloadDir/$outputFileName")
+            !f.exists() || f.length() == 0L
+        }
+    }
+
     doLast {
         geoFilesUrls.forEach { (downloadUrl, outputFileName) ->
-            val url = URL(downloadUrl)
             val outputPath = file("$geoFilesDownloadDir/$outputFileName")
+            if (outputPath.exists() && outputPath.length() > 0L) {
+                println("$outputFileName already exists, skipping download")
+                return@forEach
+            }
+            val url = URL(downloadUrl)
             outputPath.parentFile.mkdirs()
             url.openStream().use { input ->
                 Files.copy(input, outputPath.toPath(), StandardCopyOption.REPLACE_EXISTING)

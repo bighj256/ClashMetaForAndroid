@@ -57,8 +57,24 @@ dependencies {
 }
 
 afterEvaluate {
-    tasks.withType(GolangBuildTask::class.java).forEach {
-        it.inputs.dir(golangSource)
+    tasks.withType(GolangBuildTask::class.java).forEach { task ->
+        task.inputs.dir(golangSource)
+        task.inputs.property("stripGoDebugTag", true)
+        task.doFirst {
+            val original = task.commandLine
+            val tagsIdx = original.indexOf("-tags")
+            if (tagsIdx >= 0 && tagsIdx + 1 < original.size) {
+                val filteredTags = original[tagsIdx + 1]
+                    .split(",")
+                    .map { it.trim() }
+                    .filter { it.isNotEmpty() && it != "debug" }
+                    .joinToString(",")
+                val updated = original.toMutableList()
+                updated[tagsIdx + 1] = filteredTags
+                task.commandLine = updated
+                println("GolangBuildTask ${task.name}: using -tags $filteredTags")
+            }
+        }
     }
 }
 
