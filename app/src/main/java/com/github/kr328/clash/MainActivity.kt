@@ -2,16 +2,11 @@ package com.github.kr328.clash
 
 import android.content.Intent
 import android.content.pm.PackageManager
-import android.net.Uri
 import android.os.Build
 import android.os.Bundle
-import android.os.PowerManager
-import android.provider.Settings
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.result.contract.ActivityResultContracts.RequestPermission
-import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
-import androidx.core.content.getSystemService
 import androidx.core.content.pm.ShortcutInfoCompat
 import androidx.core.content.pm.ShortcutManagerCompat
 import androidx.core.graphics.drawable.IconCompat
@@ -169,9 +164,6 @@ class MainActivity : BaseActivity<MainDesign>() {
                                 MainDesign.Action.RefreshProxyData -> {
                                     triggerProxyRefresh(design)
                                 }
-                                MainDesign.Action.RefreshSettingsStatus -> {
-                                    launch { design.refreshKeepAliveStatus() }
-                                }
                                 MainDesign.Action.QuickSwitchProfile -> {
                                     launch {
                                         val all = withProfileSafe { queryAll() }.orEmpty()
@@ -206,12 +198,6 @@ class MainActivity : BaseActivity<MainDesign>() {
                                             design.setHealthChecking(false)
                                         }
                                     }
-                                }
-                                MainDesign.Action.RequestNotificationPermission -> {
-                                    openNotificationSettings()
-                                }
-                                MainDesign.Action.RequestIgnoreBatteryOpt -> {
-                                    openBatteryOptimizationSettings()
                                 }
                                 MainDesign.Action.ResetTrafficStats -> {
                                     launch {
@@ -343,8 +329,7 @@ class MainActivity : BaseActivity<MainDesign>() {
     private suspend fun MainDesign.fetch() {
         val running = clashRunning
         setClashRunning(running)
-        refreshKeepAliveStatus()
-        refreshBypassedPackages()
+        refreshAccessControlState()
 
         val state = withClashSafe {
             queryTunnelState()
@@ -461,42 +446,14 @@ class MainActivity : BaseActivity<MainDesign>() {
         }
     }
 
-    private suspend fun MainDesign.refreshKeepAliveStatus() {
-        val notifOk = runCatching {
-            val enabled = NotificationManagerCompat.from(this@MainActivity).areNotificationsEnabled()
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                enabled && ContextCompat.checkSelfPermission(
-                    this@MainActivity,
-                    android.Manifest.permission.POST_NOTIFICATIONS
-                ) == PackageManager.PERMISSION_GRANTED
-            } else {
-                enabled
-            }
-        }.getOrDefault(true)
-
-        val batteryOk = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-            runCatching {
-                getSystemService<PowerManager>()?.isIgnoringBatteryOptimizations(packageName) == true
-            }.getOrDefault(false)
-        } else {
-            true
-        }
-
-        setKeepAliveStatus(notifOk, batteryOk)
-    }
-
-    private suspend fun MainDesign.refreshBypassedPackages() {
-        val bypassed = withContext(Dispatchers.IO) {
+    private suspend fun MainDesign.refreshAccessControlState() {
+        val (mode, packages) = withContext(Dispatchers.IO) {
             runCatching {
                 val store = ServiceStore(this@MainActivity)
-                if (store.accessControlMode == AccessControlMode.DenySelected) {
-                    store.accessControlPackages
-                } else {
-                    emptySet()
-                }
-            }.getOrDefault(emptySet())
+                store.accessControlMode to store.accessControlPackages
+            }.getOrDefault(AccessControlMode.AcceptAll to emptySet())
         }
-        setBypassedPackages(bypassed)
+        setAccessControlState(mode, packages)
     }
 
     private suspend fun toggleAppBypass(design: MainDesign, pkg: String, label: String) {
@@ -504,7 +461,7 @@ class MainActivity : BaseActivity<MainDesign>() {
             design.showToast(DesignR.string.bypass_invalid_pkg, ToastDuration.Short)
             return
         }
-        val added = withContext(Dispatchers.IO) {
+        val toastRes = withContext(Dispatchers.IO) {
             val store = ServiceStore(this@MainActivity)
             val current = store.accessControlPackages.toMutableSet()
             when (store.accessControlMode) {
@@ -512,69 +469,34 @@ class MainActivity : BaseActivity<MainDesign>() {
                     store.accessControlMode = AccessControlMode.DenySelected
                     current.add(pkg)
                     store.accessControlPackages = current
-                    true
+                    DesignR.string.bypass_switched_and_added_toast
                 }
                 AccessControlMode.DenySelected -> {
-                    val isAdded = if (pkg in current) {
+                    val res = if (pkg in current) {
                         current.remove(pkg)
-                        false
+                        DesignR.string.bypass_removed_toast
                     } else {
                         current.add(pkg)
-                        true
+                        DesignR.string.bypass_added_toast
                     }
                     store.accessControlPackages = current
-                    isAdded
+                    res
                 }
                 AccessControlMode.AcceptSelected -> {
-                    val isBypassed = if (pkg in current) {
+                    val res = if (pkg in current) {
                         current.remove(pkg)
-                        true
+                        DesignR.string.whitelist_removed_toast
                     } else {
                         current.add(pkg)
-                        false
+                        DesignR.string.whitelist_added_toast
                     }
                     store.accessControlPackages = current
-                    isBypassed
+                    res
                 }
             }
         }
-        design.refreshBypassedPackages()
-        val msg = getString(
-            if (added) DesignR.string.bypass_added_toast else DesignR.string.bypass_removed_toast,
-            label
-        )
-        design.showToast(msg, ToastDuration.Long)
-    }
-
-    private fun openNotificationSettings() {
-        val intent = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).apply {
-                putExtra(Settings.EXTRA_APP_PACKAGE, packageName)
-            }
-        } else {
-            Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
-                data = Uri.parse("package:$packageName")
-            }
-        }
-        runCatching { startActivity(intent) }
-    }
-
-    private fun openBatteryOptimizationSettings() {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-            val direct = Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS).apply {
-                data = Uri.parse("package:$packageName")
-            }
-            if (runCatching { startActivity(direct) }.isSuccess) return
-            val fallback = Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)
-            if (runCatching { startActivity(fallback) }.isSuccess) return
-        }
-        runCatching {
-            startActivity(
-                Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
-                    data = Uri.parse("package:$packageName")
-                }
-            )
-        }
+        design.refreshAccessControlState()
+        design.showToast(getString(toastRes, label), ToastDuration.Long)
     }
 
     private suspend fun queryAppVersionName(): String {

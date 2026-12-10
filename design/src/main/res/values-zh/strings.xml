@@ -373,16 +373,23 @@
     <string name="quick_speed_test">测速</string>
     <string name="speed_testing">测速中…</string>
     <string name="speed_test_done">节点延迟已更新</string>
+    <string name="usage_chart_today">当日</string>
     <string name="recent_7_days_trend">近 7 天</string>
+    <string name="usage_chart_30_days">近 30 天</string>
     <string name="quick_switch_profile">切换配置</string>
     <string name="no_imported_profiles">暂无已导入的配置</string>
     <string name="range_all_time">累计</string>
     <string name="range_today">今日</string>
     <string name="action_bypass_app">绕过代理</string>
     <string name="action_unbypass_app">取消绕过</string>
+    <string name="action_add_to_whitelist">加入代理白名单</string>
+    <string name="action_remove_from_whitelist">移出代理白名单</string>
     <string name="action_copy_process_rule">复制规则</string>
+    <string name="bypass_switched_and_added_toast">已切为黑名单模式并将 %s 加入绕过列表（重启 VPN 后生效）</string>
     <string name="bypass_added_toast">已将 %s 加入绕过列表（重启 VPN 后生效）</string>
     <string name="bypass_removed_toast">已将 %s 移出绕过列表（重启 VPN 后生效）</string>
+    <string name="whitelist_added_toast">已将 %s 加入代理白名单（重启 VPN 后生效）</string>
+    <string name="whitelist_removed_toast">已将 %s 移出代理白名单（重启 VPN 后生效）</string>
     <string name="bypass_invalid_pkg">该条目无有效应用包名</string>
     <string name="log_filter_issues">异常/超时</string>
     <string name="log_export">导出</string>
@@ -396,4 +403,9 @@
     <string name="status_ok_enabled">已开启</string>
     <string name="status_ok_allowed">已放行</string>
     <string name="status_need_setup">去开启</string>
+    <string name="data_management">数据管理</string>
+    <string name="reset_traffic_stats_title">清零用量统计</string>
+    <string name="reset_traffic_stats_summary">清空今日、近 7 天、近 30 天及累计流量数据</string>
+    <string name="clear_app_traffic_title">清空应用流量记录</string>
+    <string name="clear_app_traffic_summary">清空当前订阅配置下的应用与连接流量历史</string>
 </resources>

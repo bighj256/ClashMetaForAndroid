@@ -28,11 +28,15 @@ data class TrafficStatsSummary(
     val monthDownload: Long = 0L,
     val totalUpload: Long = 0L,
     val totalDownload: Long = 0L,
+    val todayHours: List<DailyTrafficPoint> = emptyList(),
     val recentDays: List<DailyTrafficPoint> = emptyList(),
 ) {
     val todayTotal: Long get() = todayUpload + todayDownload
     val monthTotal: Long get() = monthUpload + monthDownload
     val allTotal: Long get() = totalUpload + totalDownload
+
+    val recent7Days: List<DailyTrafficPoint>
+        get() = if (recentDays.size > 7) recentDays.takeLast(7) else recentDays
 
     companion object {
         private val json = Json {
@@ -51,7 +55,9 @@ data class TrafficStatsSummary(
 class TrafficStatsStore private constructor(context: Context) :
     SQLiteOpenHelper(context.applicationContext, DB_NAME, null, DB_VERSION) {
 
-    override fun onCreate(db: SQLiteDatabase) {
+    private var lastPrunedDay: String = ""
+
+    private fun createTables(db: SQLiteDatabase) {
         db.execSQL(
             """
             CREATE TABLE IF NOT EXISTS daily_traffic (
@@ -61,16 +67,36 @@ class TrafficStatsStore private constructor(context: Context) :
             )
             """.trimIndent()
         )
+        db.execSQL(
+            """
+            CREATE TABLE IF NOT EXISTS hourly_traffic (
+                day TEXT NOT NULL,
+                hour INTEGER NOT NULL,
+                upload INTEGER NOT NULL DEFAULT 0,
+                download INTEGER NOT NULL DEFAULT 0,
+                PRIMARY KEY (day, hour)
+            )
+            """.trimIndent()
+        )
+    }
+
+    override fun onCreate(db: SQLiteDatabase) {
+        createTables(db)
     }
 
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
-        // No schema changes yet
+        createTables(db)
     }
 
     @Synchronized
     fun recordDelta(uploadDelta: Long, downloadDelta: Long) {
         if (uploadDelta <= 0L && downloadDelta <= 0L) return
-        val day = todayKey()
+        val upAdd = uploadDelta.coerceAtLeast(0L)
+        val downAdd = downloadDelta.coerceAtLeast(0L)
+        val cal = Calendar.getInstance()
+        val day = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(cal.time)
+        val hour = cal.get(Calendar.HOUR_OF_DAY)
+
         val db = writableDatabase
         db.beginTransaction()
         try {
@@ -86,14 +112,49 @@ class TrafficStatsStore private constructor(context: Context) :
             }
             val cv = ContentValues().apply {
                 put("day", day)
-                put("upload", existingUp + uploadDelta.coerceAtLeast(0L))
-                put("download", existingDown + downloadDelta.coerceAtLeast(0L))
+                put("upload", existingUp + upAdd)
+                put("download", existingDown + downAdd)
             }
             if (exists) {
                 db.update("daily_traffic", cv, "day = ?", arrayOf(day))
             } else {
                 db.insert("daily_traffic", null, cv)
             }
+
+            // Record hourly bucket for Today's 24h chart
+            var hourUp = 0L
+            var hourDown = 0L
+            var hourExists = false
+            db.rawQuery(
+                "SELECT upload, download FROM hourly_traffic WHERE day = ? AND hour = ?",
+                arrayOf(day, hour.toString())
+            ).use { c ->
+                if (c.moveToFirst()) {
+                    hourExists = true
+                    hourUp = c.getLong(0)
+                    hourDown = c.getLong(1)
+                }
+            }
+            val hcv = ContentValues().apply {
+                put("day", day)
+                put("hour", hour)
+                put("upload", hourUp + upAdd)
+                put("download", hourDown + downAdd)
+            }
+            if (hourExists) {
+                db.update("hourly_traffic", hcv, "day = ? AND hour = ?", arrayOf(day, hour.toString()))
+            } else {
+                db.insert("hourly_traffic", null, hcv)
+            }
+
+            if (lastPrunedDay != day) {
+                lastPrunedDay = day
+                val cutoff = lastNDaysKeys(3).firstOrNull()
+                if (cutoff != null) {
+                    db.delete("hourly_traffic", "day < ?", arrayOf(cutoff))
+                }
+            }
+
             db.setTransactionSuccessful()
         } finally {
             db.endTransaction()
@@ -139,7 +200,27 @@ class TrafficStatsStore private constructor(context: Context) :
             }
         }
 
-        val recentKeys = lastNDaysKeys(7)
+        // Today's 24-hour breakdown
+        val hourMap = HashMap<Int, Pair<Long, Long>>()
+        db.rawQuery(
+            "SELECT hour, upload, download FROM hourly_traffic WHERE day = ?",
+            arrayOf(today)
+        ).use { c ->
+            while (c.moveToNext()) {
+                hourMap[c.getInt(0)] = c.getLong(1) to c.getLong(2)
+            }
+        }
+        val todayHours = (0..23).map { h ->
+            val pair = hourMap[h]
+            DailyTrafficPoint(
+                day = String.format(Locale.US, "%02d", h),
+                upload = pair?.first ?: 0L,
+                download = pair?.second ?: 0L,
+            )
+        }
+
+        // Last 30 days daily breakdown (7-day view uses takeLast(7))
+        val recentKeys = lastNDaysKeys(30)
         val dayMap = HashMap<String, Pair<Long, Long>>()
         if (recentKeys.isNotEmpty()) {
             db.rawQuery(
@@ -167,13 +248,22 @@ class TrafficStatsStore private constructor(context: Context) :
             monthDownload = monthDown,
             totalUpload = totalUp,
             totalDownload = totalDown,
+            todayHours = todayHours,
             recentDays = recentDays,
         )
     }
 
     @Synchronized
     fun clearAll() {
-        writableDatabase.delete("daily_traffic", null, null)
+        val db = writableDatabase
+        db.beginTransaction()
+        try {
+            db.delete("daily_traffic", null, null)
+            db.delete("hourly_traffic", null, null)
+            db.setTransactionSuccessful()
+        } finally {
+            db.endTransaction()
+        }
     }
 
     private fun todayKey(): String {
@@ -194,7 +284,7 @@ class TrafficStatsStore private constructor(context: Context) :
 
     companion object {
         private const val DB_NAME = "traffic_stats.db"
-        private const val DB_VERSION = 1
+        private const val DB_VERSION = 2
 
         @Volatile
         private var instance: TrafficStatsStore? = null

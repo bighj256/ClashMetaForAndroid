@@ -286,29 +286,16 @@
                                     android:textAppearance="@style/TextAppearance.MaterialComponents.Subtitle2" />
 
                                 <TextView
-                                    android:id="@+id/btn_toggle_7day_chart"
+                                    android:id="@+id/btn_usage_chart_range"
                                     android:layout_width="wrap_content"
                                     android:layout_height="wrap_content"
-                                    android:layout_marginEnd="8dp"
                                     android:background="@drawable/bg_pill_chip"
                                     android:clickable="true"
                                     android:focusable="true"
                                     android:fontFamily="sans-serif-medium"
-                                    android:paddingHorizontal="8dp"
-                                    android:paddingVertical="2dp"
-                                    android:text="@string/recent_7_days_trend"
-                                    android:textAppearance="@style/TextAppearance.MaterialComponents.Caption" />
-
-                                <TextView
-                                    android:layout_width="wrap_content"
-                                    android:layout_height="wrap_content"
-                                    android:background="?attr/selectableItemBackgroundBorderless"
-                                    android:clickable="true"
-                                    android:focusable="true"
-                                    android:onClick="@{() -> self.request(Action.ResetTrafficStats)}"
-                                    android:paddingHorizontal="6dp"
-                                    android:paddingVertical="2dp"
-                                    android:text="@string/reset_stats"
+                                    android:paddingHorizontal="10dp"
+                                    android:paddingVertical="3dp"
+                                    android:text="当日 ▾"
                                     android:textAppearance="@style/TextAppearance.MaterialComponents.Caption"
                                     android:textColor="?attr/colorPrimary" />
                             </LinearLayout>
@@ -463,7 +450,7 @@
                                 android:layout_width="match_parent"
                                 android:layout_height="112dp"
                                 android:layout_marginTop="12dp"
-                                android:visibility="gone" />
+                                android:visibility="visible" />
                         </LinearLayout>
                     </com.google.android.material.card.MaterialCardView>
 
@@ -613,6 +600,7 @@
                         android:visibility="@{clashRunning ? View.VISIBLE : View.GONE}" />
 
                     <ImageView
+                        android:id="@+id/btn_proxy_clear_logs"
                         android:layout_width="34dp"
                         android:layout_height="34dp"
                         android:layout_marginStart="6dp"
@@ -620,9 +608,10 @@
                         android:clickable="true"
                         android:contentDescription="@string/clear_connections"
                         android:focusable="true"
-                        android:onClick="@{() -> self.request(Action.ClearConnections)}"
+                        android:onClick="@{() -> self.request(Action.ClearLogs)}"
                         android:padding="6dp"
-                        android:src="@drawable/ic_baseline_clear_all" />
+                        android:src="@drawable/ic_baseline_clear_all"
+                        android:visibility="gone" />
                 </LinearLayout>
 
                 <!-- Compact Quick Action Strip -->
@@ -1187,134 +1176,6 @@
                             android:text="@string/nav_settings"
                             android:textAppearance="@style/TextAppearance.MaterialComponents.Headline6" />
                     </LinearLayout>
-
-                    <!-- Section: Background Health Check -->
-                    <TextView
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:layout_marginStart="4dp"
-                        android:layout_marginBottom="6dp"
-                        android:alpha="0.65"
-                        android:fontFamily="sans-serif-medium"
-                        android:text="@string/settings_keepalive_section"
-                        android:textAppearance="@style/TextAppearance.MaterialComponents.Caption" />
-
-                    <com.google.android.material.card.MaterialCardView
-                        android:id="@+id/settings_keepalive_card"
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:layout_marginBottom="16dp"
-                        app:cardBackgroundColor="?attr/colorSurface"
-                        app:cardCornerRadius="14dp"
-                        app:cardElevation="0dp"
-                        app:strokeColor="#1F808080"
-                        app:strokeWidth="1dp">
-
-                        <LinearLayout
-                            android:layout_width="match_parent"
-                            android:layout_height="wrap_content"
-                            android:orientation="vertical">
-
-                            <LinearLayout
-                                android:layout_width="match_parent"
-                                android:layout_height="wrap_content"
-                                android:background="?attr/selectableItemBackground"
-                                android:clickable="true"
-                                android:focusable="true"
-                                android:gravity="center_vertical"
-                                android:onClick="@{() -> self.request(Action.RequestNotificationPermission)}"
-                                android:orientation="horizontal"
-                                android:paddingHorizontal="14dp"
-                                android:paddingVertical="12dp">
-
-                                <LinearLayout
-                                    android:layout_width="0dp"
-                                    android:layout_height="wrap_content"
-                                    android:layout_weight="1"
-                                    android:orientation="vertical">
-
-                                    <TextView
-                                        android:layout_width="wrap_content"
-                                        android:layout_height="wrap_content"
-                                        android:fontFamily="sans-serif-medium"
-                                        android:text="@string/keepalive_notification_title"
-                                        android:textAppearance="@style/TextAppearance.MaterialComponents.Body1" />
-
-                                    <TextView
-                                        android:layout_width="wrap_content"
-                                        android:layout_height="wrap_content"
-                                        android:layout_marginTop="2dp"
-                                        android:alpha="0.65"
-                                        android:text="@string/keepalive_notification_desc"
-                                        android:textSize="12sp" />
-                                </LinearLayout>
-
-                                <TextView
-                                    android:id="@+id/status_notif_perm"
-                                    android:layout_width="wrap_content"
-                                    android:layout_height="wrap_content"
-                                    android:layout_marginStart="8dp"
-                                    android:fontFamily="sans-serif-medium"
-                                    android:paddingHorizontal="10dp"
-                                    android:paddingVertical="4dp"
-                                    android:text="@string/status_need_setup"
-                                    android:textSize="11sp" />
-                            </LinearLayout>
-
-                            <View
-                                android:layout_width="match_parent"
-                                android:layout_height="1dp"
-                                android:layout_marginStart="14dp"
-                                android:layout_marginEnd="14dp"
-                                android:background="#14808080" />
-
-                            <LinearLayout
-                                android:layout_width="match_parent"
-                                android:layout_height="wrap_content"
-                                android:background="?attr/selectableItemBackground"
-                                android:clickable="true"
-                                android:focusable="true"
-                                android:gravity="center_vertical"
-                                android:onClick="@{() -> self.request(Action.RequestIgnoreBatteryOpt)}"
-                                android:orientation="horizontal"
-                                android:paddingHorizontal="14dp"
-                                android:paddingVertical="12dp">
-
-                                <LinearLayout
-                                    android:layout_width="0dp"
-                                    android:layout_height="wrap_content"
-                                    android:layout_weight="1"
-                                    android:orientation="vertical">
-
-                                    <TextView
-                                        android:layout_width="wrap_content"
-                                        android:layout_height="wrap_content"
-                                        android:fontFamily="sans-serif-medium"
-                                        android:text="@string/keepalive_battery_title"
-                                        android:textAppearance="@style/TextAppearance.MaterialComponents.Body1" />
-
-                                    <TextView
-                                        android:layout_width="wrap_content"
-                                        android:layout_height="wrap_content"
-                                        android:layout_marginTop="2dp"
-                                        android:alpha="0.65"
-                                        android:text="@string/keepalive_battery_desc"
-                                        android:textSize="12sp" />
-                                </LinearLayout>
-
-                                <TextView
-                                    android:id="@+id/status_battery_opt"
-                                    android:layout_width="wrap_content"
-                                    android:layout_height="wrap_content"
-                                    android:layout_marginStart="8dp"
-                                    android:fontFamily="sans-serif-medium"
-                                    android:paddingHorizontal="10dp"
-                                    android:paddingVertical="4dp"
-                                    android:text="@string/status_need_setup"
-                                    android:textSize="11sp" />
-                            </LinearLayout>
-                        </LinearLayout>
-                    </com.google.android.material.card.MaterialCardView>
 
                     <!-- Section: Profiles & Import -->
                     <TextView

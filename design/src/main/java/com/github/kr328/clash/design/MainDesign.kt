@@ -9,8 +9,10 @@ import android.text.Editable
 import android.text.TextWatcher
 import android.view.View
 import android.widget.LinearLayout
+import android.widget.PopupMenu
 import android.widget.TextView
 import androidx.appcompat.app.AlertDialog
+import com.github.kr328.clash.design.view.DailyTrafficBarChartView
 import androidx.core.content.getSystemService
 import androidx.recyclerview.widget.LinearLayoutManager
 import com.github.kr328.clash.core.model.ConnectionInfo
@@ -38,6 +40,7 @@ import com.github.kr328.clash.service.data.PersistedAppGroupStat
 import com.github.kr328.clash.service.data.ProxyHistorySnapshot
 import com.github.kr328.clash.service.data.TrafficHistorySnapshot
 import com.github.kr328.clash.service.data.TrafficStatsSummary
+import com.github.kr328.clash.service.model.AccessControlMode
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -76,9 +79,6 @@ class MainDesign(context: Context) : Design<MainDesign.Request>(context) {
         RefreshProxyData,
         QuickSwitchProfile,
         HealthCheckOverview,
-        RequestNotificationPermission,
-        RequestIgnoreBatteryOpt,
-        RefreshSettingsStatus,
     }
 
     sealed class Request {
@@ -141,7 +141,8 @@ class MainDesign(context: Context) : Design<MainDesign.Request>(context) {
     private var rawConnections: List<ConnectionInfo> = emptyList()
     private var rawLogs: List<LogMessage> = emptyList()
     private var lastFilteredLogs: List<LogMessage> = emptyList()
-    private var bypassedPackages: Set<String> = emptySet()
+    private var accessControlMode: AccessControlMode = AccessControlMode.AcceptAll
+    private var accessControlPackages: Set<String> = emptySet()
     private var selectedPolicyGroup: String? = null
     private var renderedPolicyGroups: List<String> = emptyList()
     private var renderedSelectedPolicyGroup: String? = "__INIT__"
@@ -155,14 +156,14 @@ class MainDesign(context: Context) : Design<MainDesign.Request>(context) {
     private var logLevelFilter: LogMessage.Level? = null
     private var logIssuesOnly: Boolean = false
     private var logsPaused: Boolean = false
-    private var show7DayChart: Boolean = false
+    private var usageChartRange: DailyTrafficBarChartView.RangeMode = DailyTrafficBarChartView.RangeMode.TodayHourly
+    private var lastTrafficStats: TrafficStatsSummary = TrafficStatsSummary()
     private var proxySearchQuery: String = ""
 
     private val primaryColor = context.resolveThemedColor(com.google.android.material.R.attr.colorPrimary)
     private val normalTextColor = context.resolveThemedColor(android.R.attr.textColor)
     private val pauseHighlightColor = Color.parseColor("#D97706")
     private val issueHighlightColor = Color.parseColor("#DC2626")
-    private val okBadgeColor = Color.parseColor("#0F8B6D")
 
     val isViewingLogs: Boolean
         get() = proxySection == ProxySection.Logs
@@ -227,6 +228,7 @@ class MainDesign(context: Context) : Design<MainDesign.Request>(context) {
     }
 
     suspend fun setTrafficStats(summary: TrafficStatsSummary) {
+        lastTrafficStats = summary
         withContext(Dispatchers.Main) {
             binding.todayUsage = summary.todayTotal.formatTrafficBytes()
             binding.todayDetail = "↑ ${summary.todayUpload.formatTrafficBytes()}  ↓ ${summary.todayDownload.formatTrafficBytes()}"
@@ -237,8 +239,40 @@ class MainDesign(context: Context) : Design<MainDesign.Request>(context) {
             binding.totalUsage = summary.allTotal.formatTrafficBytes()
             binding.totalDetail = "↑ ${summary.totalUpload.formatTrafficBytes()}  ↓ ${summary.totalDownload.formatTrafficBytes()}"
 
-            binding.dailyTrafficChart.setPoints(summary.recentDays)
+            renderUsageChart()
         }
+    }
+
+    private fun renderUsageChart() {
+        val label = when (usageChartRange) {
+            DailyTrafficBarChartView.RangeMode.TodayHourly -> context.getString(R.string.usage_chart_today)
+            DailyTrafficBarChartView.RangeMode.Last7Days -> context.getString(R.string.recent_7_days_trend)
+            DailyTrafficBarChartView.RangeMode.Last30Days -> context.getString(R.string.usage_chart_30_days)
+        }
+        binding.btnUsageChartRange.text = "$label ▾"
+        val points = when (usageChartRange) {
+            DailyTrafficBarChartView.RangeMode.TodayHourly -> lastTrafficStats.todayHours
+            DailyTrafficBarChartView.RangeMode.Last7Days -> lastTrafficStats.recent7Days
+            DailyTrafficBarChartView.RangeMode.Last30Days -> lastTrafficStats.recentDays
+        }
+        binding.dailyTrafficChart.setData(points, usageChartRange)
+    }
+
+    private fun showUsageChartRangeMenu(anchor: View) {
+        val popup = PopupMenu(context, anchor)
+        popup.menu.add(0, 0, 0, context.getString(R.string.usage_chart_today))
+        popup.menu.add(0, 1, 1, context.getString(R.string.recent_7_days_trend))
+        popup.menu.add(0, 2, 2, context.getString(R.string.usage_chart_30_days))
+        popup.setOnMenuItemClickListener { item ->
+            usageChartRange = when (item.itemId) {
+                0 -> DailyTrafficBarChartView.RangeMode.TodayHourly
+                1 -> DailyTrafficBarChartView.RangeMode.Last7Days
+                else -> DailyTrafficBarChartView.RangeMode.Last30Days
+            }
+            renderUsageChart()
+            true
+        }
+        popup.show()
     }
 
     suspend fun setHealthChecking(checking: Boolean) {
@@ -249,18 +283,9 @@ class MainDesign(context: Context) : Design<MainDesign.Request>(context) {
         }
     }
 
-    suspend fun setBypassedPackages(packages: Set<String>) {
-        bypassedPackages = packages
-    }
-
-    suspend fun setKeepAliveStatus(notifGranted: Boolean, batteryIgnored: Boolean) {
-        withContext(Dispatchers.Main) {
-            binding.statusNotifPerm.setText(if (notifGranted) R.string.status_ok_enabled else R.string.status_need_setup)
-            applyChipStyle(binding.statusNotifPerm, true, customSelectedColor = if (notifGranted) okBadgeColor else pauseHighlightColor)
-
-            binding.statusBatteryOpt.setText(if (batteryIgnored) R.string.status_ok_allowed else R.string.status_need_setup)
-            applyChipStyle(binding.statusBatteryOpt, true, customSelectedColor = if (batteryIgnored) okBadgeColor else pauseHighlightColor)
-        }
+    suspend fun setAccessControlState(mode: AccessControlMode, packages: Set<String>) {
+        accessControlMode = mode
+        accessControlPackages = packages
     }
 
     suspend fun showProfilePicker(profiles: List<Pair<UUID, String>>, activeUuid: UUID?) {
@@ -612,15 +637,22 @@ class MainDesign(context: Context) : Design<MainDesign.Request>(context) {
 
     private fun showAppConnectionsDialog(summary: ProxiedAppSummary) {
         val validPkg = summary.packageName.contains('.')
-        val alreadyBypassed = validPkg && summary.packageName in bypassedPackages
-        val bypassLabel = if (alreadyBypassed) R.string.action_unbypass_app else R.string.action_bypass_app
+        val inList = validPkg && summary.packageName in accessControlPackages
+        val accessActionLabel = when (accessControlMode) {
+            AccessControlMode.AcceptSelected ->
+                if (inList) R.string.action_remove_from_whitelist else R.string.action_add_to_whitelist
+            AccessControlMode.DenySelected ->
+                if (inList) R.string.action_unbypass_app else R.string.action_bypass_app
+            AccessControlMode.AcceptAll ->
+                R.string.action_bypass_app
+        }
 
         val builder = AlertDialog.Builder(context)
             .setTitle("${summary.label} · ${summary.policyGroup} (${summary.totalCount})")
             .setPositiveButton(R.string.ok, null)
 
         if (validPkg) {
-            builder.setNegativeButton(bypassLabel) { _, _ ->
+            builder.setNegativeButton(accessActionLabel) { _, _ ->
                 request(Request.ToggleAppBypass(summary.packageName, summary.label))
             }
             builder.setNeutralButton(R.string.action_copy_process_rule) { _, _ ->
@@ -702,6 +734,7 @@ class MainDesign(context: Context) : Design<MainDesign.Request>(context) {
         val isByApp = proxySection == ProxySection.ByApp
         binding.connFilterGroup.visibility = if (isLogs) View.GONE else View.VISIBLE
         binding.logFilterGroup.visibility = if (isLogs) View.VISIBLE else View.GONE
+        binding.btnProxyClearLogs.visibility = if (isLogs) View.VISIBLE else View.GONE
         binding.chipTimeRange.visibility = if (isByApp) View.VISIBLE else View.GONE
         binding.chipSortMode.visibility = if (isLogs) View.GONE else View.VISIBLE
         binding.proxyGroupFilterScroll.visibility = if (isLogs || renderedPolicyGroups.isEmpty()) View.GONE else View.VISIBLE
@@ -743,9 +776,7 @@ class MainDesign(context: Context) : Design<MainDesign.Request>(context) {
         applyChipStyle(binding.chipLogError, !logIssuesOnly && logLevelFilter == LogMessage.Level.Error)
         applyChipStyle(binding.chipLogDebug, !logIssuesOnly && logLevelFilter == LogMessage.Level.Debug)
         applyChipStyle(binding.chipLogExport, false)
-
-        applyChipStyle(binding.btnToggle7dayChart, show7DayChart)
-        binding.dailyTrafficChart.visibility = if (show7DayChart) View.VISIBLE else View.GONE
+        renderUsageChart()
     }
 
     private fun applyChipStyle(view: TextView, selected: Boolean, customSelectedColor: Int = primaryColor) {
@@ -969,7 +1000,6 @@ class MainDesign(context: Context) : Design<MainDesign.Request>(context) {
         when (tabId) {
             R.id.nav_home -> request(Action.RefreshHomeData)
             R.id.nav_proxy -> request(Action.RefreshProxyData)
-            R.id.nav_settings -> request(Action.RefreshSettingsStatus)
         }
     }
 
@@ -1025,9 +1055,8 @@ class MainDesign(context: Context) : Design<MainDesign.Request>(context) {
             renderActiveProxySection()
         }
 
-        binding.btnToggle7dayChart.setOnClickListener {
-            show7DayChart = !show7DayChart
-            updateProxySectionUi()
+        binding.btnUsageChartRange.setOnClickListener { view ->
+            showUsageChartRangeMenu(view)
         }
 
         binding.chipTimeRange.setOnClickListener {

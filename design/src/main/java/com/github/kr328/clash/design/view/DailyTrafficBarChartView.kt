@@ -18,7 +18,14 @@ class DailyTrafficBarChartView @JvmOverloads constructor(
     defStyleAttr: Int = 0,
 ) : View(context, attrs, defStyleAttr) {
 
+    enum class RangeMode {
+        TodayHourly,
+        Last7Days,
+        Last30Days,
+    }
+
     private var points: List<DailyTrafficPoint> = emptyList()
+    private var rangeMode: RangeMode = RangeMode.TodayHourly
     private val density = resources.displayMetrics.density
 
     private val downloadColor: Int = context.resolveThemedColor(com.google.android.material.R.attr.colorPrimary)
@@ -55,6 +62,12 @@ class DailyTrafficBarChartView @JvmOverloads constructor(
         textAlign = Paint.Align.CENTER
     }
 
+    private val legendPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = labelColor
+        textSize = 10f * density
+        textAlign = Paint.Align.LEFT
+    }
+
     private val peakPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = labelColor
         textSize = 10f * density
@@ -69,8 +82,9 @@ class DailyTrafficBarChartView @JvmOverloads constructor(
 
     private val rect = RectF()
 
-    fun setPoints(days: List<DailyTrafficPoint>) {
-        points = days
+    fun setData(items: List<DailyTrafficPoint>, mode: RangeMode) {
+        points = items
+        rangeMode = mode
         invalidate()
     }
 
@@ -81,28 +95,50 @@ class DailyTrafficBarChartView @JvmOverloads constructor(
         val h = height.toFloat()
         if (w <= 0f || h <= 0f || points.isEmpty()) return
 
-        val padTop = 18f * density
+        val padTop = 20f * density
         val padBottom = 20f * density
         val chartH = (h - padTop - padBottom).coerceAtLeast(1f)
         val baseY = padTop + chartH
+
+        // Top-left subtle legend (download / upload)
+        val dotR = 3f * density
+        val legendY = padTop - 7f * density
+        canvas.drawCircle(dotR + 1f * density, legendY, dotR, downloadPaint)
+        canvas.drawText("↓", dotR * 2f + 4f * density, padTop - 4f * density, legendPaint)
+        val secondDotX = dotR * 2f + 20f * density
+        canvas.drawCircle(secondDotX, legendY, dotR, uploadPaint)
+        canvas.drawText("↑", secondDotX + dotR + 3f * density, padTop - 4f * density, legendPaint)
 
         // Reference dashed lines
         canvas.drawLine(0f, padTop, w, padTop, gridPaint)
         canvas.drawLine(0f, padTop + chartH / 2f, w, padTop + chartH / 2f, gridPaint)
         canvas.drawLine(0f, baseY, w, baseY, gridPaint)
 
-        var peak = 1024L * 1024L // min 1 MiB scale
-        for (p in points) {
-            if (p.total > peak) peak = p.total
+        var maxData = 0L
+        var peakIdx = -1
+        points.forEachIndexed { i, p ->
+            if (p.total > maxData) {
+                maxData = p.total
+                peakIdx = i
+            }
         }
-        val maxVal = (peak * 1.15f).coerceAtLeast(1024f)
+        val minScale = when (rangeMode) {
+            RangeMode.TodayHourly -> 256L * 1024L // 256 KiB min scale for hourly
+            RangeMode.Last7Days, RangeMode.Last30Days -> 1024L * 1024L // 1 MiB min scale for daily
+        }
+        val scalePeak = maxData.coerceAtLeast(minScale)
+        val maxVal = (scalePeak * 1.15f).coerceAtLeast(1024f)
 
-        canvas.drawText(peak.formatTrafficBytes(), w - 2f * density, padTop - 4f * density, peakPaint)
+        canvas.drawText(scalePeak.formatTrafficBytes(), w - 2f * density, padTop - 4f * density, peakPaint)
 
         val count = points.size
         val slotW = w / count.toFloat()
-        val barW = (slotW * 0.44f).coerceIn(10f * density, 26f * density)
-        val corner = 4f * density
+        val barW = when (rangeMode) {
+            RangeMode.Last7Days -> (slotW * 0.44f).coerceIn(12f * density, 24f * density)
+            RangeMode.TodayHourly -> (slotW * 0.56f).coerceIn(4f * density, 10f * density)
+            RangeMode.Last30Days -> (slotW * 0.58f).coerceIn(3f * density, 8f * density)
+        }
+        val corner = (barW * 0.35f).coerceAtMost(4f * density)
 
         points.forEachIndexed { idx, p ->
             val centerX = slotW * idx + slotW / 2f
@@ -111,15 +147,14 @@ class DailyTrafficBarChartView @JvmOverloads constructor(
 
             val total = p.total
             if (total <= 0L) {
-                rect.set(left, baseY - 3f * density, right, baseY)
+                rect.set(left, baseY - 2.5f * density, right, baseY)
                 canvas.drawRoundRect(rect, corner, corner, emptyBarPaint)
             } else {
-                val totalH = ((total.toFloat() / maxVal) * chartH).coerceAtLeast(4f * density)
+                val totalH = ((total.toFloat() / maxVal) * chartH).coerceAtLeast(3.5f * density)
                 val downRatio = (p.download.toFloat() / total.toFloat()).coerceIn(0f, 1f)
                 val downH = totalH * downRatio
                 val topY = baseY - totalH
 
-                // Stacked bar: download on bottom, upload on top
                 if (p.upload > 0L) {
                     rect.set(left, topY, right, baseY)
                     canvas.drawRoundRect(rect, corner, corner, uploadPaint)
@@ -129,21 +164,53 @@ class DailyTrafficBarChartView @JvmOverloads constructor(
                     canvas.drawRoundRect(rect, corner, corner, downloadPaint)
                 }
 
-                // Compact label on peak or today's bar
-                if (total == peak || idx == count - 1) {
-                    val shortVal = formatCompactBytes(total)
-                    canvas.drawText(shortVal, centerX, (topY - 3f * density).coerceAtLeast(10f * density), valuePaint)
+                // Compact label on peak bar (and today bar in 7-day mode)
+                val showValue = (idx == peakIdx && maxData > 0L) ||
+                    (rangeMode == RangeMode.Last7Days && idx == count - 1)
+                if (showValue) {
+                    val labelX = centerX.coerceIn(16f * density, w - 16f * density)
+                    canvas.drawText(
+                        formatCompactBytes(total),
+                        labelX,
+                        (topY - 3f * density).coerceAtLeast(padTop + 9f * density),
+                        valuePaint
+                    )
                 }
             }
 
-            val dayLabel = if (idx == count - 1) {
-                "今天"
-            } else if (p.day.length >= 10) {
-                p.day.substring(5).replace('-', '/')
-            } else {
-                p.day
+            val axisLabel = resolveAxisLabel(idx, count, p.day)
+            if (axisLabel != null) {
+                val labelX = centerX.coerceIn(14f * density, w - 14f * density)
+                canvas.drawText(axisLabel, labelX, h - 4f * density, labelPaint)
             }
-            canvas.drawText(dayLabel, centerX, h - 4f * density, labelPaint)
+        }
+    }
+
+    private fun resolveAxisLabel(idx: Int, count: Int, rawDay: String): String? {
+        return when (rangeMode) {
+            RangeMode.TodayHourly -> {
+                if (idx == 0 || idx == 4 || idx == 8 || idx == 12 || idx == 16 || idx == 20 || idx == count - 1) {
+                    "${rawDay}h"
+                } else {
+                    null
+                }
+            }
+            RangeMode.Last7Days -> {
+                if (idx == count - 1) {
+                    "今天"
+                } else if (rawDay.length >= 10) {
+                    rawDay.substring(5).replace('-', '/')
+                } else {
+                    rawDay
+                }
+            }
+            RangeMode.Last30Days -> {
+                when (idx) {
+                    count - 1 -> "今天"
+                    0, 6, 12, 18, 24 -> if (rawDay.length >= 10) rawDay.substring(5).replace('-', '/') else rawDay
+                    else -> null
+                }
+            }
         }
     }
 
