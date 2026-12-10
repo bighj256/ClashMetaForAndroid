@@ -1,8 +1,8 @@
 <resources xmlns:tools="http://schemas.android.com/tools" tools:ignore="PluralsCandidate">
-    <string name="launch_name_meta">Clash Meta</string>
-    <string name="launch_name_alpha">Clash Meta Alpha</string>
-    <string name="application_name_meta">Clash Meta for Android</string>
-    <string name="application_name_alpha">Clash Meta for Android Alpha</string>
+    <string name="launch_name_meta">MyMetaClash</string>
+    <string name="launch_name_alpha">MyMetaClash</string>
+    <string name="application_name_meta">MyMetaClash</string>
+    <string name="application_name_alpha">MyMetaClash</string>
 
     <string name="stopped">Stopped</string>
     <string name="tap_to_start">Tap to start</string>
@@ -373,4 +373,118 @@
     <string name="shortcut_start_long">Start Clash service</string>
     <string name="shortcut_stop_short">Stop Clash</string>
     <string name="shortcut_stop_long">Stop Clash service</string>
+
+    <!-- Main 3-tab redesign -->
+    <string name="nav_home">Home</string>
+    <string name="nav_proxy">Proxy</string>
+    <string name="nav_settings">Settings</string>
+    <string name="traffic_monitor">Traffic Monitor</string>
+    <string name="traffic_upload_speed">Upload</string>
+    <string name="traffic_download_speed">Download</string>
+    <string name="traffic_usage_stats">Usage Statistics</string>
+    <string name="usage_session">Session</string>
+    <string name="usage_today">Today</string>
+    <string name="usage_month">This Month</string>
+    <string name="usage_total">All Time</string>
+    <string name="reset_stats">Reset</string>
+    <string name="reset_stats_confirm">Clear all historical traffic usage records?</string>
+    <string name="stats_cleared">Traffic statistics cleared</string>
+    <string name="active_nodes_overview">Active Proxy Overview</string>
+    <string name="view_all_nodes">All Nodes</string>
+    <string name="start_to_view_nodes">Start service to view and switch proxy nodes</string>
+    <string name="no_selectable_groups">No selectable proxy groups</string>
+    <string name="proxy_nodes_and_rules">Proxy &amp; Routing</string>
+    <string name="proxy_nodes_summary">Switch outbound nodes and test latency</string>
+    <string name="proxy_access_control">Per-App Proxy</string>
+    <string name="proxy_access_control_summary">Choose which apps route through proxy</string>
+    <string name="proxy_logs_summary">Inspect live core logs and historical log files</string>
+    <string name="proxy_providers_summary">Update external proxy and rule providers</string>
+    <string name="settings_profile_section">Configuration</string>
+    <string name="import_profile">Import Profile</string>
+    <string name="import_profile_summary">Import from URL, local file, or QR code</string>
+    <string name="manage_profiles">Manage Profiles</string>
+    <string name="settings_system_section">Preferences</string>
+    <string name="settings_other_section">Support</string>
+    <string name="mode_rule_short">Rule</string>
+    <string name="mode_global_short">Global</string>
+    <string name="mode_direct_short">Direct</string>
+    <string name="delay_timeout">Timeout</string>
+    <string name="select_node_for_group">Select node · %s</string>
+
+    <!-- Step 2: Proxy tab app & connection monitor -->
+    <string name="proxy_quick_nodes">Nodes</string>
+    <string name="proxy_quick_apps">Per-App</string>
+    <string name="proxy_quick_logs">Logs</string>
+    <string name="proxy_quick_providers">Providers</string>
+    <string name="view_by_app">By App</string>
+    <string name="view_by_connection">Connections</string>
+    <string name="filter_proxied">Proxied</string>
+    <string name="filter_all">All</string>
+    <string name="filter_direct">Direct</string>
+    <string name="filter_active">Active</string>
+    <string name="search_connections_hint">Search app, policy group, host or rule…</string>
+    <string name="clear_connections">Clear</string>
+    <string name="clear_connections_confirm">Clear saved app and connection traffic records for the active profile?</string>
+    <string name="connections_cleared">Active profile records cleared</string>
+    <string name="sort_total_traffic">Traffic ↓</string>
+    <string name="sort_active_first">Active</string>
+    <string name="sort_recent">Recent</string>
+    <string name="proxy_empty_stopped">No saved app traffic yet. Start service to track persistently by policy group</string>
+    <string name="proxy_empty_no_match">No matching records yet</string>
+    <string name="unknown_app">System / Unknown</string>
+    <string name="format_proxy_summary">%1$d app entries · %2$d connections</string>
+    <string name="format_app_conn_count">%1$d live · %2$d total</string>
+    <string name="format_app_history_count">Saved · %1$d total</string>
+    <string name="all_policy_groups">All Groups</string>
+    <string name="label_group_prefix">Group: %s</string>
+    <string name="label_rule_prefix">Rule: %s</string>
+    <string name="label_node_prefix">Node: %s</string>
+    <string name="status_active">Live</string>
+    <string name="status_closed">Closed</string>
+
+    <!-- Step 3: Enhanced logs in Proxy tab & Logcat -->
+    <string name="view_logs">Live Logs</string>
+    <string name="proxy_quick_log_files">Log Files</string>
+    <string name="log_level_all">All</string>
+    <string name="log_level_info">Info</string>
+    <string name="log_level_warn">Warn</string>
+    <string name="log_level_error">Error</string>
+    <string name="log_level_debug">Debug</string>
+    <string name="log_pause">Pause</string>
+    <string name="log_resume">Resume</string>
+    <string name="logs_cleared">Logs cleared</string>
+    <string name="search_logs_hint">Search keyword, domain, rule, node…</string>
+    <string name="logs_empty_stopped">Start service to capture live core logs</string>
+    <string name="logs_empty_no_match">No matching logs yet</string>
+    <string name="format_logs_summary">%1$d shown · %2$d total logs</string>
+    <string name="log_detail_title">Log Details</string>
+    <string name="copy">Copy</string>
+
+    <!-- Enhanced UX: speedtest, 7-day trend, profile switch, per-app quick bypass, log issues/export, keepalive -->
+    <string name="quick_speed_test">Test</string>
+    <string name="speed_testing">Testing…</string>
+    <string name="speed_test_done">Node latencies updated</string>
+    <string name="recent_7_days_trend">7 Days</string>
+    <string name="quick_switch_profile">Switch Profile</string>
+    <string name="no_imported_profiles">No imported profiles yet</string>
+    <string name="range_all_time">All</string>
+    <string name="range_today">Today</string>
+    <string name="action_bypass_app">Bypass VPN</string>
+    <string name="action_unbypass_app">Remove Bypass</string>
+    <string name="action_copy_process_rule">Copy Rule</string>
+    <string name="bypass_added_toast">Added %s to bypass list (restart VPN to apply)</string>
+    <string name="bypass_removed_toast">Removed %s from bypass list (restart VPN to apply)</string>
+    <string name="bypass_invalid_pkg">No valid Android package name for this entry</string>
+    <string name="log_filter_issues">Issues</string>
+    <string name="log_export">Export</string>
+    <string name="log_export_empty">No logs to export</string>
+    <string name="log_export_title">Share filtered Clash logs</string>
+    <string name="settings_keepalive_section">Background Health Check</string>
+    <string name="keepalive_notification_title">Notification Permission</string>
+    <string name="keepalive_notification_desc">Required for foreground status and live traffic</string>
+    <string name="keepalive_battery_title">Ignore Battery Optimizations</string>
+    <string name="keepalive_battery_desc">Prevents system from throttling VPN in background</string>
+    <string name="status_ok_enabled">Enabled</string>
+    <string name="status_ok_allowed">Unrestricted</string>
+    <string name="status_need_setup">Fix</string>
 </resources>

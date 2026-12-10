@@ -158,7 +158,7 @@ class LogcatService : Service(), CoroutineScope by CoroutineScope(Dispatchers.De
 
     companion object {
         private const val CHANNEL_ID = "clash_logcat_channel"
-        private const val CACHE_CAPACITY = 128
+        private const val CACHE_CAPACITY = 2000
 
         var running: Boolean = false
     }

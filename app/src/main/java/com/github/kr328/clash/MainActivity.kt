@@ -2,118 +2,437 @@ package com.github.kr328.clash
 
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
-import android.os.PersistableBundle
+import android.os.PowerManager
+import android.provider.Settings
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.result.contract.ActivityResultContracts.RequestPermission
-import androidx.core.app.ActivityCompat
+import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
+import androidx.core.content.getSystemService
 import androidx.core.content.pm.ShortcutInfoCompat
 import androidx.core.content.pm.ShortcutManagerCompat
 import androidx.core.graphics.drawable.IconCompat
 import com.github.kr328.clash.common.constants.Intents
 import com.github.kr328.clash.common.util.intent
-import com.github.kr328.clash.common.util.ticker
+import com.github.kr328.clash.core.Clash
+import com.github.kr328.clash.core.bridge.Bridge
+import com.github.kr328.clash.core.model.LogRecord
 import com.github.kr328.clash.design.MainDesign
 import com.github.kr328.clash.design.ui.ToastDuration
+import com.github.kr328.clash.service.data.ProxyHistorySnapshot
+import com.github.kr328.clash.service.data.TrafficHistorySnapshot
+import com.github.kr328.clash.service.data.TrafficStatsSummary
+import com.github.kr328.clash.service.model.AccessControlMode
+import com.github.kr328.clash.service.remote.IClashManager
+import com.github.kr328.clash.service.remote.IProfileManager
+import com.github.kr328.clash.service.store.ServiceStore
 import com.github.kr328.clash.util.startClashService
 import com.github.kr328.clash.util.stopClashService
 import com.github.kr328.clash.util.withClash
 import com.github.kr328.clash.util.withProfile
-import com.github.kr328.clash.core.bridge.*
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.selects.select
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import java.util.concurrent.TimeUnit
 import com.github.kr328.clash.design.R as DesignR
 
 class MainActivity : BaseActivity<MainDesign>() {
+    private var fetchJob: Job? = null
+    private var homeRefreshJob: Job? = null
+    private var proxyRefreshJob: Job? = null
+
+    private suspend fun <T> withClashSafe(
+        timeoutMs: Long = 2500L,
+        block: suspend IClashManager.() -> T,
+    ): T? {
+        return runCatching {
+            withTimeoutOrNull(timeoutMs) {
+                withClash(block = block)
+            }
+        }.getOrNull()
+    }
+
+    private suspend fun <T> withProfileSafe(
+        timeoutMs: Long = 2500L,
+        block: suspend IProfileManager.() -> T,
+    ): T? {
+        return runCatching {
+            withTimeoutOrNull(timeoutMs) {
+                withProfile(block = block)
+            }
+        }.getOrNull()
+    }
+
+    private fun triggerFetch(design: MainDesign) {
+        fetchJob?.cancel()
+        fetchJob = launch {
+            design.fetch()
+        }
+    }
+
+    private fun triggerHomeRefresh(design: MainDesign) {
+        homeRefreshJob?.cancel()
+        homeRefreshJob = launch {
+            if (clashRunning) {
+                design.fetchTrafficHistory()
+            }
+            design.fetchTrafficStats()
+        }
+    }
+
+    private fun triggerProxyRefresh(design: MainDesign) {
+        proxyRefreshJob?.cancel()
+        proxyRefreshJob = launch {
+            if (design.isViewingLogs) {
+                if (clashRunning) {
+                    design.fetchLogs()
+                }
+            } else {
+                design.fetchProxyHistory()
+            }
+        }
+    }
+
     override suspend fun main() {
         val design = MainDesign(this)
 
         setContentDesign(design)
 
-        design.fetch()
+        triggerFetch(design)
 
-        val ticker = ticker(TimeUnit.SECONDS.toMillis(1))
-
-        while (isActive) {
-            select<Unit> {
-                events.onReceive {
-                    when (it) {
-                        Event.ActivityStart,
-                        Event.ServiceRecreated,
-                        Event.ClashStop, Event.ClashStart,
-                        Event.ProfileLoaded, Event.ProfileChanged -> design.fetch()
-                        else -> Unit
-                    }
+        val pollJob = launch {
+            var tickCounter = 0
+            while (isActive) {
+                delay(TimeUnit.SECONDS.toMillis(1))
+                if (!activityStarted || !clashRunning) {
+                    continue
                 }
-                design.requests.onReceive {
-                    when (it) {
-                        MainDesign.Request.ToggleStatus -> {
-                            if (clashRunning)
-                                stopClashService()
-                            else
-                                design.startClash()
-                        }
-                        MainDesign.Request.OpenProxy ->
-                            startActivity(ProxyActivity::class.intent)
-                        MainDesign.Request.OpenProfiles ->
-                            startActivity(ProfilesActivity::class.intent)
-                        MainDesign.Request.OpenProviders ->
-                            startActivity(ProvidersActivity::class.intent)
-                        MainDesign.Request.OpenLogs -> {
-                            if (LogcatService.running) {
-                                startActivity(LogcatActivity::class.intent)
-                            } else {
-                                startActivity(LogsActivity::class.intent)
-                            }
-                        }
-                        MainDesign.Request.OpenSettings ->
-                            startActivity(SettingsActivity::class.intent)
-                        MainDesign.Request.OpenHelp ->
-                            startActivity(HelpActivity::class.intent)
-                        MainDesign.Request.OpenAbout ->
-                            design.showAbout(queryAppVersionName())
+                tickCounter++
+                if (design.isOnHomeTab) {
+                    design.fetchTrafficHistory()
+                    if (tickCounter % 3 == 0) {
+                        design.fetchTrafficStats()
                     }
-                }
-                if (clashRunning) {
-                    ticker.onReceive {
-                        design.fetchTraffic()
+                } else if (design.isOnProxyTab && tickCounter % 2 == 0) {
+                    if (design.isViewingLogs) {
+                        design.fetchLogs()
+                    } else {
+                        design.fetchProxyHistory()
                     }
                 }
             }
         }
+
+        try {
+            while (isActive) {
+                select<Unit> {
+                    events.onReceive {
+                        when (it) {
+                            Event.ActivityStart,
+                            Event.ServiceRecreated,
+                            Event.ClashStop, Event.ClashStart,
+                            Event.ProfileLoaded, Event.ProfileChanged -> {
+                                design.setClashRunning(clashRunning)
+                                triggerFetch(design)
+                            }
+                            else -> Unit
+                        }
+                    }
+                    design.requests.onReceive {
+                        when (it) {
+                            is MainDesign.Request.Simple -> when (it.action) {
+                                MainDesign.Action.ToggleStatus -> {
+                                    if (clashRunning) {
+                                        stopClashService()
+                                        design.setClashRunning(false)
+                                    } else {
+                                        launch { design.startClash() }
+                                    }
+                                }
+                                MainDesign.Action.SwitchMode -> {
+                                    design.showModePicker()
+                                }
+                                MainDesign.Action.RefreshHomeData -> {
+                                    triggerHomeRefresh(design)
+                                }
+                                MainDesign.Action.RefreshProxyData -> {
+                                    triggerProxyRefresh(design)
+                                }
+                                MainDesign.Action.RefreshSettingsStatus -> {
+                                    launch { design.refreshKeepAliveStatus() }
+                                }
+                                MainDesign.Action.QuickSwitchProfile -> {
+                                    launch {
+                                        val all = withProfileSafe { queryAll() }.orEmpty()
+                                            .filter { it.imported }
+                                        val active = withProfileSafe { queryActive() }
+                                        design.showProfilePicker(
+                                            all.map { it.uuid to it.name },
+                                            active?.uuid
+                                        )
+                                    }
+                                }
+                                MainDesign.Action.HealthCheckOverview -> {
+                                    launch {
+                                        if (!clashRunning) return@launch
+                                        design.setHealthChecking(true)
+                                        try {
+                                            val names = withClashSafe {
+                                                queryProxyGroupNames(uiStore.proxyExcludeNotSelectable)
+                                            }.orEmpty().take(6)
+                                            coroutineScope {
+                                                names.map { groupName ->
+                                                    async {
+                                                        withClashSafe(timeoutMs = 8000L) {
+                                                            healthCheck(groupName)
+                                                        }
+                                                    }
+                                                }.awaitAll()
+                                            }
+                                            design.fetchProxyOverview()
+                                            design.showToast(DesignR.string.speed_test_done, ToastDuration.Short)
+                                        } finally {
+                                            design.setHealthChecking(false)
+                                        }
+                                    }
+                                }
+                                MainDesign.Action.RequestNotificationPermission -> {
+                                    openNotificationSettings()
+                                }
+                                MainDesign.Action.RequestIgnoreBatteryOpt -> {
+                                    openBatteryOptimizationSettings()
+                                }
+                                MainDesign.Action.ResetTrafficStats -> {
+                                    launch {
+                                        if (design.confirmResetStats()) {
+                                            withClashSafe {
+                                                clearTrafficStats()
+                                            }
+                                            design.setTrafficStats(TrafficStatsSummary())
+                                            design.showToast(DesignR.string.stats_cleared, ToastDuration.Short)
+                                        }
+                                    }
+                                }
+                                MainDesign.Action.ClearConnections -> {
+                                    launch {
+                                        if (design.confirmClearConnections()) {
+                                            withClashSafe {
+                                                clearConnectionHistory()
+                                            }
+                                            design.setProxyHistory(ProxyHistorySnapshot())
+                                            design.showToast(DesignR.string.connections_cleared, ToastDuration.Short)
+                                        }
+                                    }
+                                }
+                                MainDesign.Action.ClearLogs -> {
+                                    launch {
+                                        withClashSafe {
+                                            clearLogs()
+                                        }
+                                        design.setLogs(emptyList())
+                                        design.showToast(DesignR.string.logs_cleared, ToastDuration.Short)
+                                    }
+                                }
+                                MainDesign.Action.OpenProxy ->
+                                    startActivity(ProxyActivity::class.intent)
+                                MainDesign.Action.OpenAccessControl ->
+                                    startActivity(AccessControlActivity::class.intent)
+                                MainDesign.Action.OpenProfiles ->
+                                    startActivity(ProfilesActivity::class.intent)
+                                MainDesign.Action.OpenNewProfile ->
+                                    startActivity(NewProfileActivity::class.intent)
+                                MainDesign.Action.OpenProviders ->
+                                    startActivity(ProvidersActivity::class.intent)
+                                MainDesign.Action.OpenLogs -> {
+                                    if (LogcatService.running) {
+                                        startActivity(LogcatActivity::class.intent)
+                                    } else {
+                                        startActivity(LogsActivity::class.intent)
+                                    }
+                                }
+                                MainDesign.Action.OpenAppSettings ->
+                                    startActivity(AppSettingsActivity::class.intent)
+                                MainDesign.Action.OpenNetworkSettings ->
+                                    startActivity(NetworkSettingsActivity::class.intent)
+                                MainDesign.Action.OpenOverrideSettings ->
+                                    startActivity(OverrideSettingsActivity::class.intent)
+                                MainDesign.Action.OpenMetaFeatureSettings ->
+                                    startActivity(MetaFeatureSettingsActivity::class.intent)
+                                MainDesign.Action.OpenHelp ->
+                                    startActivity(HelpActivity::class.intent)
+                                MainDesign.Action.OpenAbout ->
+                                    launch { design.showAbout(queryAppVersionName()) }
+                            }
+                            is MainDesign.Request.SetMode -> {
+                                launch {
+                                    val ok = withClashSafe {
+                                        val override = queryOverride(Clash.OverrideSlot.Session)
+                                        override.mode = it.mode
+                                        patchOverride(Clash.OverrideSlot.Session, override)
+                                        true
+                                    } == true
+                                    if (ok) {
+                                        design.setMode(it.mode)
+                                        design.fetchProxyOverview()
+                                    }
+                                }
+                            }
+                            is MainDesign.Request.QuickSelectProxy -> {
+                                launch {
+                                    val ok = withClashSafe {
+                                        patchSelector(it.groupName, it.proxyName)
+                                        true
+                                    } == true
+                                    if (ok) {
+                                        design.fetchProxyOverview()
+                                    }
+                                }
+                            }
+                            is MainDesign.Request.SelectProfile -> {
+                                launch {
+                                    val switched = withProfileSafe {
+                                        val target = queryByUUID(it.uuid) ?: return@withProfileSafe null
+                                        setActive(target)
+                                        target.name
+                                    }
+                                    if (switched != null) {
+                                        design.setProfileName(switched)
+                                        design.fetchProxyHistory()
+                                        design.showToast(
+                                            getString(DesignR.string.format_profile_activated, switched),
+                                            ToastDuration.Short
+                                        )
+                                    }
+                                }
+                            }
+                            is MainDesign.Request.ToggleAppBypass -> {
+                                launch {
+                                    toggleAppBypass(design, it.packageName, it.appLabel)
+                                }
+                            }
+                            is MainDesign.Request.ExportLogs -> {
+                                val sendIntent = Intent(Intent.ACTION_SEND).apply {
+                                    type = "text/plain"
+                                    putExtra(Intent.EXTRA_SUBJECT, "MyMetaClash Logs")
+                                    putExtra(Intent.EXTRA_TEXT, it.content)
+                                }
+                                runCatching {
+                                    startActivity(Intent.createChooser(sendIntent, getString(DesignR.string.log_export_title)))
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        } finally {
+            pollJob.cancel()
+        }
     }
 
     private suspend fun MainDesign.fetch() {
-        setClashRunning(clashRunning)
+        val running = clashRunning
+        setClashRunning(running)
+        refreshKeepAliveStatus()
+        refreshBypassedPackages()
 
-        val state = withClash {
+        val state = withClashSafe {
             queryTunnelState()
         }
-        val providers = withClash {
+        val providers = withClashSafe {
             queryProviders()
         }
 
-        setMode(state.mode)
-        setHasProviders(providers.isNotEmpty())
+        if (state != null) {
+            setMode(state.mode)
+        }
+        if (providers != null) {
+            setHasProviders(providers.isNotEmpty())
+        }
 
-        withProfile {
-            setProfileName(queryActive()?.name)
+        val activeResult = withProfileSafe {
+            true to queryActive()?.name
+        }
+        if (activeResult != null) {
+            setProfileName(activeResult.second)
+        }
+
+        fetchTrafficStats()
+        fetchProxyHistory()
+
+        if (clashRunning) {
+            fetchTrafficHistory()
+            fetchProxyOverview()
+            if (isOnProxyTab && isViewingLogs) {
+                fetchLogs()
+            }
         }
     }
 
-    private suspend fun MainDesign.fetchTraffic() {
-        withClash {
-            setForwarded(queryTrafficTotal())
+    private suspend fun MainDesign.fetchProxyHistory() {
+        val raw = withClashSafe { queryProxyHistoryJson() } ?: return
+        setProxyHistory(ProxyHistorySnapshot.fromJson(raw))
+    }
+
+    private suspend fun MainDesign.fetchLogs() {
+        val raw = withClashSafe { queryLogsJson() } ?: return
+        setLogs(LogRecord.listFromJson(raw).map { it.toLogMessage() })
+    }
+
+    private suspend fun MainDesign.fetchTrafficHistory() {
+        val raw = withClashSafe { queryTrafficHistoryJson() }
+        if (raw != null) {
+            setTrafficHistory(TrafficHistorySnapshot.fromJson(raw))
+            return
         }
+        val pair = withClashSafe {
+            queryTrafficTotal() to queryTrafficNow()
+        } ?: return
+        setForwarded(pair.first)
+        setTrafficNow(pair.second)
+    }
+
+    private suspend fun MainDesign.fetchTrafficStats() {
+        val raw = withClashSafe { queryTrafficStatsJson() } ?: return
+        setTrafficStats(TrafficStatsSummary.fromJson(raw))
+    }
+
+    private suspend fun MainDesign.fetchProxyOverview() {
+        if (!clashRunning) {
+            setProxyOverview(emptyList())
+            return
+        }
+
+        val overview = withClashSafe(timeoutMs = 4000L) {
+            val names = queryProxyGroupNames(uiStore.proxyExcludeNotSelectable)
+            names.take(6).map { groupName ->
+                val group = queryProxyGroup(groupName, uiStore.proxySort)
+                val activeProxy = group.proxies.firstOrNull { it.name == group.now }
+                MainDesign.ProxyGroupOverview(
+                    groupName = groupName,
+                    currentNode = group.now,
+                    delay = activeProxy?.delay ?: -1,
+                    selectable = group.type == "Selector",
+                    proxies = group.proxies,
+                )
+            }
+        } ?: return
+
+        setProxyOverview(overview)
     }
 
     private suspend fun MainDesign.startClash() {
-        val active = withProfile { queryActive() }
+        val active = withProfileSafe { queryActive() }
 
         if (active == null || !active.imported) {
             showToast(DesignR.string.no_profile_selected, ToastDuration.Long) {
@@ -142,6 +461,122 @@ class MainActivity : BaseActivity<MainDesign>() {
         }
     }
 
+    private suspend fun MainDesign.refreshKeepAliveStatus() {
+        val notifOk = runCatching {
+            val enabled = NotificationManagerCompat.from(this@MainActivity).areNotificationsEnabled()
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                enabled && ContextCompat.checkSelfPermission(
+                    this@MainActivity,
+                    android.Manifest.permission.POST_NOTIFICATIONS
+                ) == PackageManager.PERMISSION_GRANTED
+            } else {
+                enabled
+            }
+        }.getOrDefault(true)
+
+        val batteryOk = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+            runCatching {
+                getSystemService<PowerManager>()?.isIgnoringBatteryOptimizations(packageName) == true
+            }.getOrDefault(false)
+        } else {
+            true
+        }
+
+        setKeepAliveStatus(notifOk, batteryOk)
+    }
+
+    private suspend fun MainDesign.refreshBypassedPackages() {
+        val bypassed = withContext(Dispatchers.IO) {
+            runCatching {
+                val store = ServiceStore(this@MainActivity)
+                if (store.accessControlMode == AccessControlMode.DenySelected) {
+                    store.accessControlPackages
+                } else {
+                    emptySet()
+                }
+            }.getOrDefault(emptySet())
+        }
+        setBypassedPackages(bypassed)
+    }
+
+    private suspend fun toggleAppBypass(design: MainDesign, pkg: String, label: String) {
+        if (!pkg.contains('.')) {
+            design.showToast(DesignR.string.bypass_invalid_pkg, ToastDuration.Short)
+            return
+        }
+        val added = withContext(Dispatchers.IO) {
+            val store = ServiceStore(this@MainActivity)
+            val current = store.accessControlPackages.toMutableSet()
+            when (store.accessControlMode) {
+                AccessControlMode.AcceptAll -> {
+                    store.accessControlMode = AccessControlMode.DenySelected
+                    current.add(pkg)
+                    store.accessControlPackages = current
+                    true
+                }
+                AccessControlMode.DenySelected -> {
+                    val isAdded = if (pkg in current) {
+                        current.remove(pkg)
+                        false
+                    } else {
+                        current.add(pkg)
+                        true
+                    }
+                    store.accessControlPackages = current
+                    isAdded
+                }
+                AccessControlMode.AcceptSelected -> {
+                    val isBypassed = if (pkg in current) {
+                        current.remove(pkg)
+                        true
+                    } else {
+                        current.add(pkg)
+                        false
+                    }
+                    store.accessControlPackages = current
+                    isBypassed
+                }
+            }
+        }
+        design.refreshBypassedPackages()
+        val msg = getString(
+            if (added) DesignR.string.bypass_added_toast else DesignR.string.bypass_removed_toast,
+            label
+        )
+        design.showToast(msg, ToastDuration.Long)
+    }
+
+    private fun openNotificationSettings() {
+        val intent = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).apply {
+                putExtra(Settings.EXTRA_APP_PACKAGE, packageName)
+            }
+        } else {
+            Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+                data = Uri.parse("package:$packageName")
+            }
+        }
+        runCatching { startActivity(intent) }
+    }
+
+    private fun openBatteryOptimizationSettings() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+            val direct = Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS).apply {
+                data = Uri.parse("package:$packageName")
+            }
+            if (runCatching { startActivity(direct) }.isSuccess) return
+            val fallback = Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)
+            if (runCatching { startActivity(fallback) }.isSuccess) return
+        }
+        runCatching {
+            startActivity(
+                Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+                    data = Uri.parse("package:$packageName")
+                }
+            )
+        }
+    }
+
     private suspend fun queryAppVersionName(): String {
         return withContext(Dispatchers.IO) {
             packageManager.getPackageInfo(packageName, 0).versionName + "\n" + Bridge.nativeCoreVersion().replace("_", "-")
@@ -152,13 +587,13 @@ class MainActivity : BaseActivity<MainDesign>() {
         super.onCreate(savedInstanceState)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             val requestPermissionLauncher =
-                registerForActivityResult(RequestPermission()
-                ) { isGranted: Boolean ->
+                registerForActivityResult(RequestPermission()) { _: Boolean ->
                 }
             if (ContextCompat.checkSelfPermission(
                     this,
                     android.Manifest.permission.POST_NOTIFICATIONS
-                ) != PackageManager.PERMISSION_GRANTED) {
+                ) != PackageManager.PERMISSION_GRANTED
+            ) {
                 requestPermissionLauncher.launch(android.Manifest.permission.POST_NOTIFICATIONS)
             }
         }
@@ -166,7 +601,6 @@ class MainActivity : BaseActivity<MainDesign>() {
     }
 
     private fun setupShortcuts() {
-        // Skip dynamic shortcut setup when the app icon is hidden.
         if (uiStore.hideAppIcon) return
 
         val flags = Intent.FLAG_ACTIVITY_NEW_TASK or
