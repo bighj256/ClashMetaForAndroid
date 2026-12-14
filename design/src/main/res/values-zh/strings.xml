@@ -469,4 +469,19 @@
     <string name="update_install_permission_message">更新包已下载完成。请授予 MyMetaClash「安装未知应用」权限，授权返回后将自动启动安装。</string>
     <string name="update_install_go_settings">去授权</string>
     <string name="update_install_failed">拉起安装器失败，请尝试使用浏览器下载安装</string>
+    <string name="auto_check_update_title">自动检查更新</string>
+    <string name="auto_check_update_summary">启动应用时自动检测新版本并提示更新</string>
+    <string name="update_started_background">已转入后台静默下载，可在通知栏查看进度</string>
+    <string name="update_already_downloading">正在后台下载更新，请在通知栏查看进度</string>
+    <string name="update_notif_channel_progress">应用更新下载进度</string>
+    <string name="update_notif_channel_ready">应用更新就绪提醒</string>
+    <string name="update_notif_downloading_title">正在下载 MyMetaClash v%1$s</string>
+    <string name="update_notif_progress_eta">%1$s / %2$s（%3$d%%）· %4$s/s · 预计剩余 %5$s</string>
+    <string name="update_notif_progress_no_eta">%1$s / %2$s（%3$d%%）· 正在计算剩余时间…</string>
+    <string name="update_notif_eta_sec">%1$d 秒</string>
+    <string name="update_notif_eta_min_sec">%1$d 分 %2$d 秒</string>
+    <string name="update_notif_ready_title">MyMetaClash v%1$s 下载完成</string>
+    <string name="update_notif_ready_text">点击立即安装更新（保留原有配置与流量数据）</string>
+    <string name="update_notif_failed_title">MyMetaClash 更新下载失败</string>
+    <string name="update_notif_cancel">取消下载</string>
 </resources>

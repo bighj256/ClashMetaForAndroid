@@ -31,7 +31,10 @@ object AppUpdater {
     private const val PREFS_NAME = "mymetaclash_updater"
     private const val KEY_LAST_CHECK_MS = "last_auto_check_ms"
     private const val KEY_SKIPPED_VERSION = "skipped_version"
-    private const val AUTO_CHECK_INTERVAL_MS = 24L * 60L * 60L * 1000L
+    private const val AUTO_CHECK_COOLDOWN_MS = 10L * 60L * 1000L
+
+    @Volatile
+    private var checkedInCurrentProcess: Boolean = false
 
     private val DOWNLOAD_MIRROR_PREFIXES = listOf(
         "",
@@ -52,12 +55,14 @@ object AppUpdater {
     }
 
     fun shouldAutoCheck(context: Context): Boolean {
+        if (checkedInCurrentProcess) return false
         val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         val last = prefs.getLong(KEY_LAST_CHECK_MS, 0L)
-        return System.currentTimeMillis() - last >= AUTO_CHECK_INTERVAL_MS
+        return System.currentTimeMillis() - last >= AUTO_CHECK_COOLDOWN_MS
     }
 
     fun markAutoChecked(context: Context) {
+        checkedInCurrentProcess = true
         context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
             .edit()
             .putLong(KEY_LAST_CHECK_MS, System.currentTimeMillis())

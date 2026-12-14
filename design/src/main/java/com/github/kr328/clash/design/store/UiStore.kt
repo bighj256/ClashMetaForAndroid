@@ -21,6 +21,11 @@ class UiStore(context: Context) {
         defaultValue = true
     )
 
+    var autoCheckUpdate: Boolean by store.boolean(
+        key = "auto_check_update",
+        defaultValue = true
+    )
+
     var darkMode: DarkMode by store.enum(
         key = "dark_mode",
         defaultValue = DarkMode.Auto,

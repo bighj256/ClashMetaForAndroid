@@ -560,4 +560,19 @@
     <string name="update_install_permission_message">Update APK downloaded. Please allow MyMetaClash to install unknown apps, then return here to install automatically.</string>
     <string name="update_install_go_settings">Open Settings</string>
     <string name="update_install_failed">Unable to start package installer. Try downloading via browser.</string>
+    <string name="auto_check_update_title">Auto Check for Updates</string>
+    <string name="auto_check_update_summary">Automatically check for new releases when opening the app</string>
+    <string name="update_started_background">Downloading update in background. Check the notification bar for progress.</string>
+    <string name="update_already_downloading">Update is already downloading in background</string>
+    <string name="update_notif_channel_progress">Update Download Progress</string>
+    <string name="update_notif_channel_ready">Update Ready to Install</string>
+    <string name="update_notif_downloading_title">Downloading MyMetaClash v%1$s</string>
+    <string name="update_notif_progress_eta">%1$s / %2$s (%3$d%%) · %4$s/s · ETA %5$s</string>
+    <string name="update_notif_progress_no_eta">%1$s / %2$s (%3$d%%) · Calculating ETA…</string>
+    <string name="update_notif_eta_sec">%1$ds</string>
+    <string name="update_notif_eta_min_sec">%1$dm %2$ds</string>
+    <string name="update_notif_ready_title">MyMetaClash v%1$s Ready</string>
+    <string name="update_notif_ready_text">Tap to install update (profiles and traffic stats preserved)</string>
+    <string name="update_notif_failed_title">MyMetaClash Update Failed</string>
+    <string name="update_notif_cancel">Cancel</string>
 </resources>

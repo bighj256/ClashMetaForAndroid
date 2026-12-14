@@ -55,8 +55,8 @@ class MainActivity : BaseActivity<MainDesign>() {
     private var homeRefreshJob: Job? = null
     private var proxyRefreshJob: Job? = null
     private var updateCheckJob: Job? = null
-    private var updateDownloadJob: Job? = null
     private var pendingInstallApk: File? = null
+    private var activeDesign: MainDesign? = null
 
     private suspend fun <T> withClashSafe(
         timeoutMs: Long = 2500L,
@@ -112,6 +112,7 @@ class MainActivity : BaseActivity<MainDesign>() {
 
     override suspend fun main() {
         val design = MainDesign(this)
+        activeDesign = design
 
         setContentDesign(design)
 
@@ -119,9 +120,16 @@ class MainActivity : BaseActivity<MainDesign>() {
         design.setUpdateSummary(getString(DesignR.string.check_update_current_version, currentVersion))
 
         triggerFetch(design)
+        consumeInstallIntentIfPresent(intent, design)
 
-        // Lightweight silent update check at most once every 24h
-        if (AppUpdater.shouldAutoCheck(this)) {
+        UpdateDownloadService.onDownloadReadyListener = { apkFile ->
+            if (activityStarted) {
+                launch { triggerApkInstall(design, apkFile) }
+            }
+        }
+
+        // Automatic update check on launch (controlled by App Settings -> Auto Check for Updates)
+        if (uiStore.autoCheckUpdate && AppUpdater.shouldAutoCheck(this)) {
             launch {
                 AppUpdater.markAutoChecked(this@MainActivity)
                 checkForUpdates(design, manual = false)
@@ -369,6 +377,8 @@ class MainActivity : BaseActivity<MainDesign>() {
                 }
             }
         } finally {
+            UpdateDownloadService.onDownloadReadyListener = null
+            activeDesign = null
             pollJob.cancel()
         }
     }
@@ -691,42 +701,28 @@ class MainActivity : BaseActivity<MainDesign>() {
     }
 
     private fun startApkDownload(design: MainDesign, info: AppUpdateInfo) {
-        updateDownloadJob?.cancel()
-        updateDownloadJob = launch {
-            var cancelledByUser = false
-            val progressHandle = design.showUpdateDownloadDialog(info) {
-                cancelledByUser = true
-                updateDownloadJob?.cancel()
-            }
-            try {
-                val apkFile = AppUpdater.downloadApk(this@MainActivity, info) { downloaded, total ->
-                    progressHandle.update(downloaded, total)
-                }
-                progressHandle.dismiss()
-                triggerApkInstall(design, apkFile)
-            } catch (e: CancellationException) {
-                progressHandle.dismiss()
-                if (cancelledByUser) {
-                    withContext(Dispatchers.Main) {
-                        Toast.makeText(
-                            this@MainActivity,
-                            DesignR.string.update_download_cancelled,
-                            Toast.LENGTH_SHORT
-                        ).show()
-                    }
-                }
-            } catch (e: Exception) {
-                progressHandle.dismiss()
-                val errMsg = e.localizedMessage ?: e.javaClass.simpleName
-                withContext(Dispatchers.Main) {
-                    Toast.makeText(
-                        this@MainActivity,
-                        getString(DesignR.string.update_download_failed, errMsg),
-                        Toast.LENGTH_LONG
-                    ).show()
-                }
-            }
+        val started = UpdateDownloadService.start(this, info)
+        val toastRes = if (started) {
+            DesignR.string.update_started_background
+        } else {
+            DesignR.string.update_already_downloading
         }
+        Toast.makeText(this, toastRes, Toast.LENGTH_SHORT).show()
+    }
+
+    private fun consumeInstallIntentIfPresent(intent: Intent?, design: MainDesign) {
+        val path = intent?.getStringExtra(UpdateDownloadService.EXTRA_INSTALL_APK_PATH) ?: return
+        intent.removeExtra(UpdateDownloadService.EXTRA_INSTALL_APK_PATH)
+        val file = File(path)
+        if (file.exists()) {
+            launch { triggerApkInstall(design, file) }
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        activeDesign?.let { consumeInstallIntentIfPresent(intent, it) }
     }
 
     private suspend fun triggerApkInstall(design: MainDesign, apkFile: File) {
