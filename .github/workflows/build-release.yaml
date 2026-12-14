@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       release-tag:
-        description: 'Release Tag (e.g. v2.11.38)'
+        description: 'Release Tag (e.g. v2.11.40)'
         required: true
         type: string
       release-notes:
@@ -12,6 +12,11 @@ on:
         required: false
         default: ''
         type: string
+      build-all-abis:
+        description: 'Include emulator ABIs (x86 / x86_64)'
+        required: false
+        default: false
+        type: boolean
 
 permissions:
   contents: write
@@ -47,6 +52,22 @@ jobs:
       - name: Checkout submodules
         run: git submodule update --init --recursive --force
 
+      - name: Compute ABI & Core Cache Keys
+        id: build-meta
+        run: |
+          if [ "${{ inputs.build-all-abis }}" = "true" ]; then
+            ABIS="arm64-v8a,armeabi-v7a,x86,x86_64"
+            ABI_KEY="all4"
+          else
+            ABIS="arm64-v8a,armeabi-v7a"
+            ABI_KEY="arm"
+          fi
+          SUBMODULE_SHA=$(git rev-parse HEAD:core/src/foss/golang/clash)
+          echo "abis=$ABIS" >> $GITHUB_OUTPUT
+          echo "abi_key=$ABI_KEY" >> $GITHUB_OUTPUT
+          echo "submodule_sha=$SUBMODULE_SHA" >> $GITHUB_OUTPUT
+          echo "Target ABIs: $ABIS (key=$ABI_KEY), mihomo=$SUBMODULE_SHA"
+
       - name: Setup Java
         uses: actions/setup-java@v5
         with:
@@ -61,20 +82,35 @@ jobs:
         with:
           go-download-base-url: 'https://github.com/MetaCubeX/go/releases/download/build'
           go-version: '1.26'
+          cache: false
 
       - name: Apply Patches
         run: |
           cd $(go env GOROOT)
           for p in $GITHUB_WORKSPACE/.github/patch/*.patch; do patch --verbose -p 1 < "$p"; done
 
-      - uses: actions/cache@v5
+      - name: Cache Go Module & Compiler Cache
+        uses: actions/cache@v5
         with:
           path: |
             ~/.cache/go-build
             ~/go/pkg/mod
-          key: ${{ runner.os }}-go-${{ hashFiles('**/go.sum') }}
+          key: ${{ runner.os }}-go-mod-${{ hashFiles('core/src/**/go.sum') }}-${{ steps.build-meta.outputs.submodule_sha }}
           restore-keys: |
-            ${{ runner.os }}-go-
+            ${{ runner.os }}-go-mod-
+
+      - name: Cache Compiled Go Core Outputs
+        id: golang-core-cache
+        uses: actions/cache@v5
+        with:
+          path: core/build/outputs/golang/alphaRelease
+          key: ${{ runner.os }}-golang-out-${{ steps.build-meta.outputs.abi_key }}-${{ hashFiles('core/src/main/golang/**', 'core/src/foss/golang/*.go', 'core/src/foss/golang/go.*', 'core/build.gradle.kts') }}-${{ steps.build-meta.outputs.submodule_sha }}
+
+      - name: Cache Geo Assets
+        uses: actions/cache@v5
+        with:
+          path: app/src/main/assets
+          key: ${{ runner.os }}-geo-assets-${{ hashFiles('app/build.gradle.kts') }}
 
       - name: Parse and Bump Version in build.gradle.kts
         id: process-version
@@ -88,7 +124,7 @@ jobs:
           ver = raw_tag.lstrip("vV")
           m = re.match(r"^(\d+)\.(\d+)\.(\d+)(?:\.(\d+))?$", ver)
           if not m:
-              print(f"::error::Invalid release-tag '{raw_tag}'. Expected format like v2.11.38", file=sys.stderr)
+              print(f"::error::Invalid release-tag '{raw_tag}'. Expected format like v2.11.40", file=sys.stderr)
               sys.exit(1)
 
           major, minor, patch = int(m.group(1)), int(m.group(2)), int(m.group(3))
@@ -142,7 +178,16 @@ jobs:
           EOF
 
       - name: Build Signed Alpha Release APK
-        run: ./gradlew --no-daemon app:assembleAlphaRelease
+        run: |
+          SKIP_GO="false"
+          if [ "${{ steps.golang-core-cache.outputs.cache-hit }}" = "true" ]; then
+            SKIP_GO="true"
+            echo "Go core cache hit! Reusing prebuilt libclash.so artifacts."
+          fi
+          ./gradlew --no-daemon --build-cache \
+            -PabiFilters="${{ steps.build-meta.outputs.abis }}" \
+            -PskipExistingGolang="$SKIP_GO" \
+            app:assembleAlphaRelease
 
       - name: Cleanup Temporary Signing Files
         if: always()

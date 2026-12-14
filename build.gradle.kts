@@ -64,13 +64,22 @@ subprojects {
             resValue("string", "release_name", "v$versionName")
             resValue("integer", "release_code", "$versionCode")
 
+            val targetAbis = (
+                (project.findProperty("abiFilters") as? String)
+                    ?: (queryConfigProperty("abi.filters") as? String)
+                )?.split(",")
+                ?.map { it.trim() }
+                ?.filter { it.isNotEmpty() }
+                ?.takeIf { it.isNotEmpty() }
+                ?: listOf("arm64-v8a", "armeabi-v7a", "x86", "x86_64")
+
             ndk {
-                abiFilters += listOf("arm64-v8a", "armeabi-v7a", "x86", "x86_64")
+                abiFilters += targetAbis
             }
 
             externalNativeBuild {
                 cmake {
-                    abiFilters("arm64-v8a", "armeabi-v7a", "x86", "x86_64")
+                    abiFilters(*targetAbis.toTypedArray())
                 }
             }
 
@@ -183,12 +192,21 @@ subprojects {
         if (isApp) {
             this as AppExtension
 
+            val splitAbis = (
+                (project.findProperty("abiFilters") as? String)
+                    ?: (queryConfigProperty("abi.filters") as? String)
+                )?.split(",")
+                ?.map { it.trim() }
+                ?.filter { it.isNotEmpty() }
+                ?.takeIf { it.isNotEmpty() }
+                ?: listOf("arm64-v8a", "armeabi-v7a", "x86", "x86_64")
+
             splits {
                 abi {
                     isEnable = true
                     isUniversalApk = true
                     reset()
-                    include("arm64-v8a", "armeabi-v7a", "x86", "x86_64")
+                    include(*splitAbis.toTypedArray())
                 }
             }
         }

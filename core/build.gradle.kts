@@ -57,9 +57,25 @@ dependencies {
 }
 
 afterEvaluate {
+    val skipExistingGolang = (project.findProperty("skipExistingGolang") as? String)?.toBoolean() == true
     tasks.withType(GolangBuildTask::class.java).forEach { task ->
         task.inputs.dir(golangSource)
         task.inputs.property("stripGoDebugTag", true)
+        if (skipExistingGolang) {
+            task.onlyIf {
+                val cmd = task.commandLine
+                val oIdx = cmd.indexOf("-o")
+                val soFile = if (oIdx >= 0 && oIdx + 1 < cmd.size) File(cmd[oIdx + 1]) else null
+                val hFile = soFile?.parentFile?.let { File(it, "libclash.h") }
+                val cached = soFile != null && hFile != null &&
+                    soFile.exists() && soFile.length() > 0L &&
+                    hFile.exists() && hFile.length() > 0L
+                if (cached) {
+                    println("GolangBuildTask ${task.name}: reusing cached ${soFile!!.absolutePath}")
+                }
+                !cached
+            }
+        }
         task.doFirst {
             val original = task.commandLine
             val tagsIdx = original.indexOf("-tags")
