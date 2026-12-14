@@ -10,6 +10,7 @@ import android.text.TextWatcher
 import android.view.View
 import android.widget.LinearLayout
 import android.widget.PopupMenu
+import android.widget.ProgressBar
 import android.widget.TextView
 import android.widget.Toast
 import androidx.appcompat.app.AlertDialog
@@ -33,6 +34,7 @@ import com.github.kr328.clash.design.adapter.ProxyMonitorAdapter
 import com.github.kr328.clash.design.databinding.DesignAboutBinding
 import com.github.kr328.clash.design.databinding.DesignMainBinding
 import com.github.kr328.clash.design.model.AppMetaResolver
+import com.github.kr328.clash.design.model.AppUpdateInfo
 import com.github.kr328.clash.design.model.LanEndpoint
 import com.github.kr328.clash.design.model.LanInterfaceType
 import com.github.kr328.clash.design.model.LanShareState
@@ -81,6 +83,7 @@ class MainDesign(context: Context) : Design<MainDesign.Request>(context) {
         OpenOverrideSettings,
         OpenMetaFeatureSettings,
         OpenHelp,
+        CheckUpdate,
         OpenAbout,
         RefreshHomeData,
         RefreshProxyData,
@@ -1207,6 +1210,133 @@ class MainDesign(context: Context) : Design<MainDesign.Request>(context) {
         }
 
         return card
+    }
+
+    class UpdateProgressHandle(
+        private val dialog: AlertDialog,
+        private val statusView: TextView,
+        private val progressBar: ProgressBar,
+        private val context: Context,
+    ) {
+        suspend fun update(downloaded: Long, total: Long) {
+            withContext(Dispatchers.Main) {
+                if (!dialog.isShowing) return@withContext
+                if (total > 0L) {
+                    val percent = ((downloaded * 100L) / total).toInt().coerceIn(0, 100)
+                    progressBar.isIndeterminate = false
+                    progressBar.progress = percent
+                    statusView.text = context.getString(
+                        R.string.update_downloading_progress,
+                        downloaded.formatTrafficBytes(),
+                        total.formatTrafficBytes(),
+                        percent,
+                    )
+                } else {
+                    progressBar.isIndeterminate = true
+                    statusView.text = context.getString(
+                        R.string.update_downloading_unknown_total,
+                        downloaded.formatTrafficBytes(),
+                    )
+                }
+            }
+        }
+
+        suspend fun dismiss() {
+            withContext(Dispatchers.Main) {
+                if (dialog.isShowing) {
+                    dialog.dismiss()
+                }
+            }
+        }
+    }
+
+    suspend fun setUpdateSummary(text: String) {
+        withContext(Dispatchers.Main) {
+            binding.updateSummary = text
+        }
+    }
+
+    suspend fun showUpdateAvailableDialog(
+        info: AppUpdateInfo,
+        allowSkip: Boolean,
+        onDownload: () -> Unit,
+        onBrowser: () -> Unit,
+        onSkip: () -> Unit,
+    ) {
+        withContext(Dispatchers.Main) {
+            val sizeText = if (info.sizeBytes > 0L) {
+                val abiPart = info.matchedAbi.takeIf { it.isNotBlank() }?.let { "$it · " }.orEmpty()
+                "$abiPart${info.sizeBytes.formatTrafficBytes()}"
+            } else {
+                info.matchedAbi.ifBlank { "APK" }
+            }
+            val metaLine = context.getString(
+                R.string.update_dialog_meta,
+                info.currentVersion,
+                info.latestVersion,
+                sizeText,
+            )
+            val notes = info.releaseNotes.ifBlank {
+                context.getString(R.string.update_dialog_no_notes)
+            }
+            val message = buildString {
+                append(metaLine)
+                if (info.publishedAt.isNotBlank()) {
+                    append("\n")
+                    append(info.publishedAt)
+                }
+                append("\n\n")
+                append(notes)
+            }
+
+            val builder = AlertDialog.Builder(context)
+                .setTitle(context.getString(R.string.update_dialog_title, info.latestVersion))
+                .setMessage(message)
+
+            if (info.hasDirectApk) {
+                builder.setPositiveButton(R.string.update_now) { _, _ -> onDownload() }
+                builder.setNeutralButton(R.string.update_open_browser) { _, _ -> onBrowser() }
+            } else {
+                builder.setPositiveButton(R.string.update_open_browser) { _, _ -> onBrowser() }
+            }
+
+            if (allowSkip) {
+                builder.setNegativeButton(R.string.update_skip_version) { _, _ -> onSkip() }
+            } else {
+                builder.setNegativeButton(R.string.update_later, null)
+            }
+
+            builder.show()
+        }
+    }
+
+    suspend fun showUpdateDownloadDialog(
+        info: AppUpdateInfo,
+        onCancel: () -> Unit,
+    ): UpdateProgressHandle = withContext(Dispatchers.Main) {
+        val view = context.layoutInflater.inflate(R.layout.dialog_update_progress, null)
+        val statusView = view.findViewById<TextView>(R.id.update_progress_status)
+        val progressBar = view.findViewById<ProgressBar>(R.id.update_progress_bar)
+
+        val dialog = AlertDialog.Builder(context)
+            .setTitle(context.getString(R.string.update_downloading_title, info.latestVersion))
+            .setView(view)
+            .setCancelable(false)
+            .setNegativeButton(R.string.cancel) { _, _ -> onCancel() }
+            .show()
+
+        UpdateProgressHandle(dialog, statusView, progressBar, context)
+    }
+
+    suspend fun showUnknownSourcesPermissionDialog(onOpenSettings: () -> Unit) {
+        withContext(Dispatchers.Main) {
+            AlertDialog.Builder(context)
+                .setTitle(R.string.update_install_permission_title)
+                .setMessage(R.string.update_install_permission_message)
+                .setPositiveButton(R.string.update_install_go_settings) { _, _ -> onOpenSettings() }
+                .setNegativeButton(R.string.cancel, null)
+                .show()
+        }
     }
 
     private fun switchTab(tabId: Int) {

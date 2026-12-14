@@ -55,6 +55,9 @@
             name="lanShareSummary"
             type="String" />
         <variable
+            name="updateSummary"
+            type="String" />
+        <variable
             name="colorClashStarted"
             type="int" />
         <variable
@@ -1349,6 +1352,20 @@
                                 android:onClick="@{() -> self.request(Action.OpenHelp)}"
                                 app:icon="@drawable/ic_baseline_help_center"
                                 app:text="@string/help" />
+
+                            <View
+                                android:layout_width="match_parent"
+                                android:layout_height="1dp"
+                                android:layout_marginStart="56dp"
+                                android:background="#14808080" />
+
+                            <com.github.kr328.clash.design.view.ActionLabel
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:onClick="@{() -> self.request(Action.CheckUpdate)}"
+                                app:icon="@drawable/ic_outline_update"
+                                app:subtext="@{updateSummary ?? @string/check_update_title}"
+                                app:text="@string/check_update_title" />
 
                             <View
                                 android:layout_width="match_parent"

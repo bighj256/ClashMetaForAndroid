@@ -534,4 +534,30 @@
     <string name="lan_share_stats_devices">%1$d shared devices recorded</string>
     <string name="lan_client_default_label">Hotspot / LAN Device</string>
     <string name="lan_client_label_format">Shared · %1$s</string>
+
+    <!-- In-App Update -->
+    <string name="check_update_title">Check for Updates</string>
+    <string name="check_update_current_version">Current version v%1$s</string>
+    <string name="check_update_new_available">Update available v%1$s · Tap to update</string>
+    <string name="check_update_checking">Checking for updates…</string>
+    <string name="check_update_up_to_date">You are up to date (v%1$s)</string>
+    <string name="check_update_no_release">Up to date (no GitHub Release published yet)</string>
+    <string name="check_update_failed">Update check failed: %1$s</string>
+    <string name="update_dialog_title">New Version v%1$s</string>
+    <string name="update_dialog_meta">v%1$s → v%2$s · %3$s</string>
+    <string name="update_dialog_no_notes">Includes stability fixes and improvements.</string>
+    <string name="update_now">Update Now</string>
+    <string name="update_open_browser">Browser</string>
+    <string name="update_later">Later</string>
+    <string name="update_skip_version">Skip Version</string>
+    <string name="update_downloading_title">Downloading v%1$s</string>
+    <string name="update_downloading_connecting">Connecting to download server…</string>
+    <string name="update_downloading_progress">Downloaded %1$s / %2$s (%3$d%%)</string>
+    <string name="update_downloading_unknown_total">Downloaded %1$s</string>
+    <string name="update_download_cancelled">Download cancelled</string>
+    <string name="update_download_failed">Download failed: %1$s</string>
+    <string name="update_install_permission_title">Install Permission Required</string>
+    <string name="update_install_permission_message">Update APK downloaded. Please allow MyMetaClash to install unknown apps, then return here to install automatically.</string>
+    <string name="update_install_go_settings">Open Settings</string>
+    <string name="update_install_failed">Unable to start package installer. Try downloading via browser.</string>
 </resources>

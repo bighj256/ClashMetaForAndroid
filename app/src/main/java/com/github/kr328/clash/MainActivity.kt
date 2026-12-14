@@ -2,6 +2,7 @@ package com.github.kr328.clash
 
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.widget.Toast
@@ -17,6 +18,7 @@ import com.github.kr328.clash.core.Clash
 import com.github.kr328.clash.core.bridge.Bridge
 import com.github.kr328.clash.core.model.LogRecord
 import com.github.kr328.clash.design.MainDesign
+import com.github.kr328.clash.design.model.AppUpdateInfo
 import com.github.kr328.clash.design.model.LanNetworkDetector
 import com.github.kr328.clash.design.model.LanShareState
 import com.github.kr328.clash.design.ui.ToastDuration
@@ -27,10 +29,12 @@ import com.github.kr328.clash.service.model.AccessControlMode
 import com.github.kr328.clash.service.remote.IClashManager
 import com.github.kr328.clash.service.remote.IProfileManager
 import com.github.kr328.clash.service.store.ServiceStore
+import com.github.kr328.clash.util.AppUpdater
 import com.github.kr328.clash.util.startClashService
 import com.github.kr328.clash.util.stopClashService
 import com.github.kr328.clash.util.withClash
 import com.github.kr328.clash.util.withProfile
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
@@ -42,6 +46,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.selects.select
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
+import java.io.File
 import java.util.concurrent.TimeUnit
 import com.github.kr328.clash.design.R as DesignR
 
@@ -49,6 +54,9 @@ class MainActivity : BaseActivity<MainDesign>() {
     private var fetchJob: Job? = null
     private var homeRefreshJob: Job? = null
     private var proxyRefreshJob: Job? = null
+    private var updateCheckJob: Job? = null
+    private var updateDownloadJob: Job? = null
+    private var pendingInstallApk: File? = null
 
     private suspend fun <T> withClashSafe(
         timeoutMs: Long = 2500L,
@@ -107,7 +115,18 @@ class MainActivity : BaseActivity<MainDesign>() {
 
         setContentDesign(design)
 
+        val currentVersion = AppUpdater.normalizeVersion(queryAppVersionName())
+        design.setUpdateSummary(getString(DesignR.string.check_update_current_version, currentVersion))
+
         triggerFetch(design)
+
+        // Lightweight silent update check at most once every 24h
+        if (AppUpdater.shouldAutoCheck(this)) {
+            launch {
+                AppUpdater.markAutoChecked(this@MainActivity)
+                checkForUpdates(design, manual = false)
+            }
+        }
 
         val pollJob = launch {
             var tickCounter = 0
@@ -137,7 +156,11 @@ class MainActivity : BaseActivity<MainDesign>() {
                 select<Unit> {
                     events.onReceive {
                         when (it) {
-                            Event.ActivityStart,
+                            Event.ActivityStart -> {
+                                design.setClashRunning(clashRunning)
+                                triggerFetch(design)
+                                resumePendingUpdateInstall(design)
+                            }
                             Event.ServiceRecreated,
                             Event.ClashStop, Event.ClashStart,
                             Event.ProfileLoaded, Event.ProfileChanged -> {
@@ -270,6 +293,12 @@ class MainActivity : BaseActivity<MainDesign>() {
                                     startActivity(MetaFeatureSettingsActivity::class.intent)
                                 MainDesign.Action.OpenHelp ->
                                     startActivity(HelpActivity::class.intent)
+                                MainDesign.Action.CheckUpdate -> {
+                                    updateCheckJob?.cancel()
+                                    updateCheckJob = launch {
+                                        checkForUpdates(design, manual = true)
+                                    }
+                                }
                                 MainDesign.Action.OpenAbout ->
                                     launch { design.showAbout(queryAppVersionName()) }
                             }
@@ -601,6 +630,147 @@ class MainActivity : BaseActivity<MainDesign>() {
         }
         design.refreshAccessControlState()
         design.showToast(getString(toastRes, label), ToastDuration.Long)
+    }
+
+    private suspend fun checkForUpdates(design: MainDesign, manual: Boolean) {
+        val currentVersion = AppUpdater.normalizeVersion(queryAppVersionName())
+        if (manual) {
+            withContext(Dispatchers.Main) {
+                Toast.makeText(
+                    this@MainActivity,
+                    DesignR.string.check_update_checking,
+                    Toast.LENGTH_SHORT
+                ).show()
+            }
+        }
+
+        when (val result = AppUpdater.checkLatestRelease(currentVersion)) {
+            is AppUpdater.CheckResult.UpdateAvailable -> {
+                val info = result.info
+                design.setUpdateSummary(
+                    getString(DesignR.string.check_update_new_available, info.latestVersion)
+                )
+                if (!manual && AppUpdater.isVersionSkipped(this, info.latestVersion)) {
+                    return
+                }
+                design.showUpdateAvailableDialog(
+                    info = info,
+                    allowSkip = !manual,
+                    onDownload = { startApkDownload(design, info) },
+                    onBrowser = { openUrlInBrowser(info.releasePageUrl) },
+                    onSkip = { AppUpdater.skipVersion(this, info.latestVersion) },
+                )
+            }
+            is AppUpdater.CheckResult.UpToDate -> {
+                design.setUpdateSummary(
+                    getString(DesignR.string.check_update_current_version, result.currentVersion)
+                )
+                if (manual) {
+                    val msg = if (result.noReleasePublished) {
+                        getString(DesignR.string.check_update_no_release)
+                    } else {
+                        getString(DesignR.string.check_update_up_to_date, result.currentVersion)
+                    }
+                    withContext(Dispatchers.Main) {
+                        Toast.makeText(this@MainActivity, msg, Toast.LENGTH_SHORT).show()
+                    }
+                }
+            }
+            is AppUpdater.CheckResult.Error -> {
+                if (manual) {
+                    withContext(Dispatchers.Main) {
+                        Toast.makeText(
+                            this@MainActivity,
+                            getString(DesignR.string.check_update_failed, result.message),
+                            Toast.LENGTH_LONG
+                        ).show()
+                    }
+                }
+            }
+        }
+    }
+
+    private fun startApkDownload(design: MainDesign, info: AppUpdateInfo) {
+        updateDownloadJob?.cancel()
+        updateDownloadJob = launch {
+            var cancelledByUser = false
+            val progressHandle = design.showUpdateDownloadDialog(info) {
+                cancelledByUser = true
+                updateDownloadJob?.cancel()
+            }
+            try {
+                val apkFile = AppUpdater.downloadApk(this@MainActivity, info) { downloaded, total ->
+                    progressHandle.update(downloaded, total)
+                }
+                progressHandle.dismiss()
+                triggerApkInstall(design, apkFile)
+            } catch (e: CancellationException) {
+                progressHandle.dismiss()
+                if (cancelledByUser) {
+                    withContext(Dispatchers.Main) {
+                        Toast.makeText(
+                            this@MainActivity,
+                            DesignR.string.update_download_cancelled,
+                            Toast.LENGTH_SHORT
+                        ).show()
+                    }
+                }
+            } catch (e: Exception) {
+                progressHandle.dismiss()
+                val errMsg = e.localizedMessage ?: e.javaClass.simpleName
+                withContext(Dispatchers.Main) {
+                    Toast.makeText(
+                        this@MainActivity,
+                        getString(DesignR.string.update_download_failed, errMsg),
+                        Toast.LENGTH_LONG
+                    ).show()
+                }
+            }
+        }
+    }
+
+    private suspend fun triggerApkInstall(design: MainDesign, apkFile: File) {
+        when (AppUpdater.installApk(this, apkFile)) {
+            AppUpdater.InstallOutcome.Launched -> {
+                pendingInstallApk = null
+            }
+            AppUpdater.InstallOutcome.NeedUnknownSourcesPermission -> {
+                pendingInstallApk = apkFile
+                design.showUnknownSourcesPermissionDialog {
+                    runCatching {
+                        startActivity(AppUpdater.buildUnknownSourcesSettingsIntent(this))
+                    }
+                }
+            }
+            AppUpdater.InstallOutcome.Failed -> {
+                pendingInstallApk = null
+                withContext(Dispatchers.Main) {
+                    Toast.makeText(
+                        this@MainActivity,
+                        DesignR.string.update_install_failed,
+                        Toast.LENGTH_LONG
+                    ).show()
+                }
+            }
+        }
+    }
+
+    private fun resumePendingUpdateInstall(design: MainDesign) {
+        val pending = pendingInstallApk ?: return
+        if (!pending.exists()) {
+            pendingInstallApk = null
+            return
+        }
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O || packageManager.canRequestPackageInstalls()) {
+            pendingInstallApk = null
+            launch { triggerApkInstall(design, pending) }
+        }
+    }
+
+    private fun openUrlInBrowser(url: String) {
+        runCatching {
+            startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+        }
     }
 
     private suspend fun queryAppVersionName(): String {
