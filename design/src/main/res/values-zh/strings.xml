@@ -437,4 +437,10 @@
     <string name="lan_share_disabled_toast">已关闭局域网共享</string>
     <string name="lan_share_advanced_port">端口设置</string>
     <string name="lan_share_done">完成</string>
+    <string name="lan_share_stats_title">热点 / 局域网共享流量</string>
+    <string name="lan_share_stats_today">今日共享</string>
+    <string name="lan_share_stats_total">累计共享</string>
+    <string name="lan_share_stats_devices">已记录 %1$d 台共享设备</string>
+    <string name="lan_client_default_label">热点 / 局域网设备</string>
+    <string name="lan_client_label_format">共享设备 · %1$s</string>
 </resources>

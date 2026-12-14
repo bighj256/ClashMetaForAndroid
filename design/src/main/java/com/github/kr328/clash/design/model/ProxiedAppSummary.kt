@@ -34,14 +34,30 @@ data class ProxiedAppSummary(
     val totalBytes: Long get() = uploadBytes + downloadBytes
 }
 
-class AppMetaResolver(context: Context) {
+class AppMetaResolver(private val context: Context) {
     private val pm: PackageManager = context.packageManager
     private val unknownLabel: String = context.getString(R.string.unknown_app)
+    private val lanDefaultLabel: String = context.getString(R.string.lan_client_default_label)
     private val fallbackIcon: Drawable? = ContextCompat.getDrawable(context, R.drawable.ic_baseline_apps)
+    private val lanIcon: Drawable? = ContextCompat.getDrawable(context, R.drawable.ic_baseline_wifi_tethering)
     private val pkgCache = ConcurrentHashMap<String, ResolvedAppMeta>()
     private val uidCache = ConcurrentHashMap<Int, String>()
 
     fun resolve(uid: Int, processName: String): ResolvedAppMeta {
+        if (processName.startsWith("lan:")) {
+            val ip = processName.removePrefix("lan:").trim()
+            val label = if (ip.isBlank() || ip == "shared") {
+                lanDefaultLabel
+            } else {
+                context.getString(R.string.lan_client_label_format, ip)
+            }
+            return ResolvedAppMeta(
+                packageName = processName,
+                label = label,
+                icon = lanIcon ?: fallbackIcon,
+            )
+        }
+
         val candidatePkg = when {
             processName.isNotBlank() && processName.contains('.') -> processName
             else -> ""

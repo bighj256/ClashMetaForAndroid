@@ -7,9 +7,7 @@ import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
 import android.text.Editable
 import android.text.TextWatcher
-import android.view.Gravity
 import android.view.View
-import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.PopupMenu
 import android.widget.TextView
@@ -647,7 +645,8 @@ class MainDesign(context: Context) : Design<MainDesign.Request>(context) {
     }
 
     private fun showAppConnectionsDialog(summary: ProxiedAppSummary) {
-        val validPkg = summary.packageName.contains('.')
+        val isLanClient = summary.packageName.startsWith("lan:")
+        val validPkg = !isLanClient && summary.packageName.contains('.')
         val inList = validPkg && summary.packageName in accessControlPackages
         val accessActionLabel = when (accessControlMode) {
             AccessControlMode.AcceptSelected ->
@@ -671,6 +670,16 @@ class MainDesign(context: Context) : Design<MainDesign.Request>(context) {
                 context.getSystemService<ClipboardManager>()
                     ?.setPrimaryClip(ClipData.newPlainText("clash_rule", ruleLine))
                 launch { showToast(R.string.copied, ToastDuration.Short) }
+            }
+        } else if (isLanClient) {
+            val clientIp = summary.packageName.removePrefix("lan:").trim()
+            if (clientIp.isNotBlank() && clientIp != "shared") {
+                builder.setNeutralButton(R.string.action_copy_process_rule) { _, _ ->
+                    val ruleLine = "SRC-IP-CIDR,$clientIp/32"
+                    context.getSystemService<ClipboardManager>()
+                        ?.setPrimaryClip(ClipData.newPlainText("clash_rule", ruleLine))
+                    launch { showToast(R.string.copied, ToastDuration.Short) }
+                }
             }
         }
 
@@ -1047,6 +1056,11 @@ class MainDesign(context: Context) : Design<MainDesign.Request>(context) {
             val switchView = contentView.findViewById<SwitchMaterial>(R.id.lan_share_switch)
             val portSubtitle = contentView.findViewById<TextView>(R.id.lan_share_port_subtitle)
             val warningView = contentView.findViewById<TextView>(R.id.lan_share_warning)
+            val deviceCountView = contentView.findViewById<TextView>(R.id.lan_share_device_count)
+            val todayTotalView = contentView.findViewById<TextView>(R.id.lan_share_today_total)
+            val todayDetailView = contentView.findViewById<TextView>(R.id.lan_share_today_detail)
+            val allTotalView = contentView.findViewById<TextView>(R.id.lan_share_all_total)
+            val allDetailView = contentView.findViewById<TextView>(R.id.lan_share_all_detail)
             val refreshBtn = contentView.findViewById<TextView>(R.id.btn_lan_share_refresh)
             val endpointsContainer = contentView.findViewById<LinearLayout>(R.id.lan_endpoints_container)
             val emptyView = contentView.findViewById<TextView>(R.id.lan_endpoints_empty)
@@ -1061,6 +1075,12 @@ class MainDesign(context: Context) : Design<MainDesign.Request>(context) {
 
                 portSubtitle.text = formatLanPortSubtitle(state)
                 tipView.text = context.getString(R.string.lan_share_tip, state.port)
+
+                deviceCountView.text = context.getString(R.string.lan_share_stats_devices, state.lanDeviceCount)
+                todayTotalView.text = state.lanTodayTotal.formatTrafficBytes()
+                todayDetailView.text = "↑ ${state.lanTodayUpload.formatTrafficBytes()}  ↓ ${state.lanTodayDownload.formatTrafficBytes()}"
+                allTotalView.text = state.lanTotalBytes.formatTrafficBytes()
+                allDetailView.text = "↑ ${state.lanTotalUpload.formatTrafficBytes()}  ↓ ${state.lanTotalDownload.formatTrafficBytes()}"
 
                 val warnings = buildList {
                     if (state.allowLan && !state.clashRunning) {
@@ -1084,7 +1104,9 @@ class MainDesign(context: Context) : Design<MainDesign.Request>(context) {
                     emptyView.visibility = View.GONE
                     val density = context.resources.displayMetrics.density
                     state.endpoints.forEachIndexed { idx, ep ->
-                        endpointsContainer.addView(buildEndpointCard(ep, state.port, density, idx > 0))
+                        endpointsContainer.addView(
+                            buildEndpointCard(endpointsContainer, ep, state.port, density, idx > 0)
+                        )
                     }
                 }
             }
@@ -1120,97 +1142,48 @@ class MainDesign(context: Context) : Design<MainDesign.Request>(context) {
     }
 
     private fun buildEndpointCard(
+        parent: LinearLayout,
         endpoint: LanEndpoint,
         port: Int,
         density: Float,
         addTopMargin: Boolean,
     ): View {
-        val card = MaterialCardView(context).apply {
-            radius = 12f * density
-            cardElevation = 0f
-            strokeWidth = (1 * density).toInt().coerceAtLeast(1)
-            strokeColor = if (endpoint.type == LanInterfaceType.Hotspot) {
-                (primaryColor and 0x00FFFFFF) or 0x55000000
-            } else {
-                0x1F808080
-            }
-            setCardBackgroundColor(context.resolveThemedColor(android.R.attr.colorBackground))
-            isClickable = true
-            isFocusable = true
-            layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT,
-            ).apply {
-                if (addTopMargin) topMargin = (8 * density).toInt()
-            }
+        val card = context.layoutInflater.inflate(
+            R.layout.item_lan_endpoint,
+            parent,
+            false
+        ) as MaterialCardView
+
+        val lp = card.layoutParams as LinearLayout.LayoutParams
+        lp.topMargin = if (addTopMargin) (8 * density).toInt() else 0
+        card.layoutParams = lp
+
+        val isHotspot = endpoint.type == LanInterfaceType.Hotspot
+        if (isHotspot) {
+            card.strokeColor = (primaryColor and 0x00FFFFFF) or 0x55000000
         }
 
-        val row = LinearLayout(context).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            val padH = (12 * density).toInt()
-            val padV = (10 * density).toInt()
-            setPadding(padH, padV, padH, padV)
-        }
+        val badge = card.findViewById<TextView>(R.id.lan_endpoint_badge)
+        val addrView = card.findViewById<TextView>(R.id.lan_endpoint_addr)
+        val ifaceView = card.findViewById<TextView>(R.id.lan_endpoint_iface)
 
-        val badge = TextView(context).apply {
-            text = lanInterfaceLabel(endpoint.type)
-            textSize = 11f
-            setTextColor(
-                if (endpoint.type == LanInterfaceType.Hotspot) primaryColor
-                else context.resolveThemedColor(android.R.attr.textColorSecondary)
-            )
-            val bg = GradientDrawable().apply {
+        badge.text = lanInterfaceLabel(endpoint.type)
+        if (isHotspot) {
+            badge.setTextColor(primaryColor)
+            badge.background = GradientDrawable().apply {
                 shape = GradientDrawable.RECTANGLE
                 cornerRadius = 999f * density
-                setColor(
-                    if (endpoint.type == LanInterfaceType.Hotspot) {
-                        (primaryColor and 0x00FFFFFF) or 0x1F000000
-                    } else {
-                        0x14808080
-                    }
-                )
+                setColor((primaryColor and 0x00FFFFFF) or 0x1F000000)
             }
-            background = bg
-            setPadding((8 * density).toInt(), (3 * density).toInt(), (8 * density).toInt(), (3 * density).toInt())
-        }
-
-        val textCol = LinearLayout(context).apply {
-            orientation = LinearLayout.VERTICAL
-            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
-                marginStart = (10 * density).toInt()
-                marginEnd = (8 * density).toInt()
+        } else {
+            val onSurface = context.resolveThemedColor(com.google.android.material.R.attr.colorOnSurface)
+            if (onSurface != 0) {
+                badge.setTextColor((onSurface and 0x00FFFFFF) or 0xB3000000.toInt())
             }
         }
 
-        val addrView = TextView(context).apply {
-            text = "${endpoint.ip}:$port"
-            textSize = 14f
-            fontFeatureSettings = "tnum"
-            setTextColor(context.resolveThemedColor(android.R.attr.textColorPrimary))
-        }
-
-        val ifaceView = TextView(context).apply {
-            text = endpoint.interfaceName
-            textSize = 11f
-            alpha = 0.6f
-            setTextColor(context.resolveThemedColor(android.R.attr.textColorSecondary))
-        }
-
-        textCol.addView(addrView)
-        textCol.addView(ifaceView)
-
-        val copyIcon = ImageView(context).apply {
-            setImageResource(R.drawable.ic_baseline_content_copy)
-            alpha = 0.65f
-            val size = (18 * density).toInt()
-            layoutParams = LinearLayout.LayoutParams(size, size)
-        }
-
-        row.addView(badge)
-        row.addView(textCol)
-        row.addView(copyIcon)
-        card.addView(row)
+        addrView.text = "${endpoint.ip}:$port"
+        ifaceView.text = endpoint.interfaceName
 
         card.setOnClickListener {
             val clipboard = context.getSystemService<ClipboardManager>()

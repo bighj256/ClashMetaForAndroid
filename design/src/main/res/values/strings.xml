@@ -528,4 +528,10 @@
     <string name="lan_share_disabled_toast">LAN / Hotspot sharing disabled</string>
     <string name="lan_share_advanced_port">Port Settings</string>
     <string name="lan_share_done">Done</string>
+    <string name="lan_share_stats_title">Hotspot / LAN Shared Traffic</string>
+    <string name="lan_share_stats_today">Today Shared</string>
+    <string name="lan_share_stats_total">Total Shared</string>
+    <string name="lan_share_stats_devices">%1$d shared devices recorded</string>
+    <string name="lan_client_default_label">Hotspot / LAN Device</string>
+    <string name="lan_client_label_format">Shared · %1$s</string>
 </resources>

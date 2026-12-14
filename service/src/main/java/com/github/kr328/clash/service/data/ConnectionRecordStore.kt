@@ -25,6 +25,10 @@ object ConnectionRecordStore {
     }
 
     private fun resolvePackageKey(context: Context, conn: ConnectionInfo): String {
+        if (conn.isLanClient) {
+            val ip = conn.srcIp.trim()
+            return if (ip.isNotBlank()) "lan:$ip" else "lan:shared"
+        }
         val proc = conn.process.trim()
         if (proc.isNotBlank() && proc.contains('.')) {
             return proc

@@ -9,6 +9,8 @@ data class ConnectionInfo(
     val id: String = "",
     val uid: Int = -1,
     val process: String = "",
+    val srcIp: String = "",
+    val inboundType: String = "",
     val host: String = "",
     val dstPort: Int = 0,
     val network: String = "",
@@ -58,6 +60,26 @@ data class ConnectionInfo(
 
     val isProxied: Boolean
         get() = outboundNode.isNotBlank() && !isDirect && !isReject
+
+    /** True when this connection originated from a hotspot / LAN device via inbound proxy port. */
+    val isLanClient: Boolean
+        get() {
+            val ip = srcIp.trim()
+            val isLocalLoopOrTun = ip.isEmpty() ||
+                ip.startsWith("127.") ||
+                ip == "::1" ||
+                ip == "172.19.0.1"
+            if (isLocalLoopOrTun) return false
+
+            val inboundProxy = inboundType.equals("HTTP", ignoreCase = true) ||
+                inboundType.equals("HTTPS", ignoreCase = true) ||
+                inboundType.equals("Socks5", ignoreCase = true) ||
+                inboundType.equals("Socks4", ignoreCase = true) ||
+                inboundType.equals("Mixed", ignoreCase = true)
+            if (inboundProxy) return true
+
+            return uid <= 0 && process.isBlank()
+        }
 
     companion object {
         private val json = Json {

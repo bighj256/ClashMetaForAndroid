@@ -27,6 +27,11 @@ data class LanShareState(
     val bypassPrivateNetwork: Boolean,
     val clashRunning: Boolean,
     val endpoints: List<LanEndpoint>,
+    val lanTodayUpload: Long = 0L,
+    val lanTodayDownload: Long = 0L,
+    val lanTotalUpload: Long = 0L,
+    val lanTotalDownload: Long = 0L,
+    val lanDeviceCount: Int = 0,
 ) {
     enum class PortType {
         Mixed,
@@ -37,6 +42,12 @@ data class LanShareState(
 
     val preferredEndpoint: LanEndpoint?
         get() = endpoints.firstOrNull()
+
+    val lanTodayTotal: Long
+        get() = lanTodayUpload + lanTodayDownload
+
+    val lanTotalBytes: Long
+        get() = lanTotalUpload + lanTotalDownload
 }
 
 object LanNetworkDetector {

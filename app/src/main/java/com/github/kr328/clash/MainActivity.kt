@@ -422,6 +422,18 @@ class MainActivity : BaseActivity<MainDesign>() {
         }
         val bypassPrivate = runCatching { ServiceStore(this).bypassPrivateNetwork }.getOrDefault(true)
         val endpoints = LanNetworkDetector.detectEndpoints()
+
+        val historySnapshot = withClashSafe { queryProxyHistoryJson() }
+            ?.let { ProxyHistorySnapshot.fromJson(it) }
+        val lanStats = historySnapshot?.appGroupStats
+            ?.filter { it.packageKey.startsWith("lan:") }
+            .orEmpty()
+        val lanTodayUp = lanStats.sumOf { it.todayUploadBytes }
+        val lanTodayDown = lanStats.sumOf { it.todayDownloadBytes }
+        val lanTotalUp = lanStats.sumOf { it.uploadBytes }
+        val lanTotalDown = lanStats.sumOf { it.downloadBytes }
+        val lanDeviceCount = lanStats.map { it.packageKey }.distinct().size
+
         return LanShareState(
             allowLan = allowLan,
             port = port,
@@ -430,6 +442,11 @@ class MainActivity : BaseActivity<MainDesign>() {
             bypassPrivateNetwork = bypassPrivate,
             clashRunning = clashRunning,
             endpoints = endpoints,
+            lanTodayUpload = lanTodayUp,
+            lanTodayDownload = lanTodayDown,
+            lanTotalUpload = lanTotalUp,
+            lanTotalDownload = lanTotalDown,
+            lanDeviceCount = lanDeviceCount,
         )
     }
 

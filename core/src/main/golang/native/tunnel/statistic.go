@@ -9,6 +9,8 @@ type ConnectionItem struct {
 	ID          string   `json:"id"`
 	Uid         int      `json:"uid"`
 	Process     string   `json:"process"`
+	SrcIP       string   `json:"srcIp"`
+	InboundType string   `json:"inboundType"`
 	Host        string   `json:"host"`
 	DstPort     int      `json:"dstPort"`
 	Network     string   `json:"network"`
@@ -60,6 +62,12 @@ func Connections() []*ConnectionItem {
 			host = m.DstIP.String()
 		}
 
+		srcIp := ""
+		if m.SrcIP.IsValid() {
+			srcIp = m.SrcIP.Unmap().String()
+		}
+		inboundType := m.Type.String()
+
 		chains := make([]string, len(info.Chain))
 		copy(chains, info.Chain)
 
@@ -67,6 +75,8 @@ func Connections() []*ConnectionItem {
 			ID:          info.UUID.String(),
 			Uid:         uid,
 			Process:     proc,
+			SrcIP:       srcIp,
+			InboundType: inboundType,
 			Host:        host,
 			DstPort:     int(m.DstPort),
 			Network:     m.NetWork.String(),
