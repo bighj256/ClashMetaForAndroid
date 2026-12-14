@@ -52,6 +52,9 @@
             name="profileName"
             type="String" />
         <variable
+            name="lanShareSummary"
+            type="String" />
+        <variable
             name="colorClashStarted"
             type="int" />
         <variable
@@ -1272,6 +1275,20 @@
                                 android:onClick="@{() -> self.request(Action.OpenNetworkSettings)}"
                                 app:icon="@drawable/ic_baseline_dns"
                                 app:text="@string/network" />
+
+                            <View
+                                android:layout_width="match_parent"
+                                android:layout_height="1dp"
+                                android:layout_marginStart="56dp"
+                                android:background="#14808080" />
+
+                            <com.github.kr328.clash.design.view.ActionLabel
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:onClick="@{() -> self.request(Action.OpenLanShare)}"
+                                app:icon="@drawable/ic_baseline_wifi_tethering"
+                                app:subtext="@{lanShareSummary ?? @string/lan_share_summary_disabled}"
+                                app:text="@string/lan_share_title" />
 
                             <View
                                 android:layout_width="match_parent"

@@ -408,4 +408,33 @@
     <string name="reset_traffic_stats_summary">清空今日、近 7 天、近 30 天及累计流量数据</string>
     <string name="clear_app_traffic_title">清空应用流量记录</string>
     <string name="clear_app_traffic_summary">清空当前订阅配置下的应用与连接流量历史</string>
+
+    <!-- 热点 / 局域网代理共享 -->
+    <string name="lan_share_title">热点 / 局域网共享</string>
+    <string name="lan_share_summary_disabled">未开启 · 点击一键配置热点代理转发</string>
+    <string name="lan_share_summary_enabled_addr">已开启 · %1$s %2$s:%3$d</string>
+    <string name="lan_share_summary_enabled_no_addr">已开启 · 端口 %1$d（未检测到热点或 Wi-Fi）</string>
+    <string name="lan_share_switch_title">允许局域网与热点连接</string>
+    <string name="lan_share_port_mixed">复合端口 %1$d（HTTP / SOCKS5）</string>
+    <string name="lan_share_port_http">HTTP 端口 %1$d</string>
+    <string name="lan_share_port_socks">SOCKS 端口 %1$d</string>
+    <string name="lan_share_port_default">默认复合端口 %1$d（开启时自动配置）</string>
+    <string name="lan_share_addresses_header">可用代理地址</string>
+    <string name="lan_share_addresses_hint">点击复制 IP，长按复制 IP:端口</string>
+    <string name="lan_share_refresh">刷新</string>
+    <string name="lan_share_empty_endpoints">未检测到热点或 Wi-Fi 地址。\n请先开启手机个人热点（或连接 Wi-Fi），然后点击上方「刷新」。</string>
+    <string name="lan_share_tip">连上手机热点后，在对方设备的 Wi-Fi 或系统代理中选择「手动」，主机填上方 IP，端口填 %1$d 即可。</string>
+    <string name="lan_share_warn_stopped">提示：当前代理服务未启动，请回到主页启动服务后再连接。</string>
+    <string name="lan_share_warn_private_network">提示：「设置 → 网络 → 绕过私有网络」当前已关闭，建议开启以防热点内网回环异常。</string>
+    <string name="lan_share_type_hotspot">热点</string>
+    <string name="lan_share_type_usb">USB 共享</string>
+    <string name="lan_share_type_bt">蓝牙共享</string>
+    <string name="lan_share_type_wifi">Wi-Fi</string>
+    <string name="lan_share_type_other">局域网</string>
+    <string name="lan_share_copied_ip">已复制 IP：%1$s（端口 %2$d）</string>
+    <string name="lan_share_copied_host_port">已复制 %1$s:%2$d</string>
+    <string name="lan_share_enabled_toast">已开启局域网共享（端口 %1$d）</string>
+    <string name="lan_share_disabled_toast">已关闭局域网共享</string>
+    <string name="lan_share_advanced_port">端口设置</string>
+    <string name="lan_share_done">完成</string>
 </resources>

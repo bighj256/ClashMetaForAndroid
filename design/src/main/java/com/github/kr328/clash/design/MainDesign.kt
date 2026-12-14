@@ -7,12 +7,17 @@ import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
 import android.text.Editable
 import android.text.TextWatcher
+import android.view.Gravity
 import android.view.View
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.PopupMenu
 import android.widget.TextView
+import android.widget.Toast
 import androidx.appcompat.app.AlertDialog
 import com.github.kr328.clash.design.view.DailyTrafficBarChartView
+import com.google.android.material.card.MaterialCardView
+import com.google.android.material.switchmaterial.SwitchMaterial
 import androidx.core.content.getSystemService
 import androidx.recyclerview.widget.LinearLayoutManager
 import com.github.kr328.clash.core.model.ConnectionInfo
@@ -30,6 +35,9 @@ import com.github.kr328.clash.design.adapter.ProxyMonitorAdapter
 import com.github.kr328.clash.design.databinding.DesignAboutBinding
 import com.github.kr328.clash.design.databinding.DesignMainBinding
 import com.github.kr328.clash.design.model.AppMetaResolver
+import com.github.kr328.clash.design.model.LanEndpoint
+import com.github.kr328.clash.design.model.LanInterfaceType
+import com.github.kr328.clash.design.model.LanShareState
 import com.github.kr328.clash.design.model.ProxiedAppSummary
 import com.github.kr328.clash.design.model.ResolvedAppMeta
 import com.github.kr328.clash.design.ui.ToastDuration
@@ -71,12 +79,14 @@ class MainDesign(context: Context) : Design<MainDesign.Request>(context) {
         OpenLogs,
         OpenAppSettings,
         OpenNetworkSettings,
+        OpenLanShare,
         OpenOverrideSettings,
         OpenMetaFeatureSettings,
         OpenHelp,
         OpenAbout,
         RefreshHomeData,
         RefreshProxyData,
+        RefreshSettingsData,
         QuickSwitchProfile,
         HealthCheckOverview,
     }
@@ -88,6 +98,7 @@ class MainDesign(context: Context) : Design<MainDesign.Request>(context) {
         data class SelectProfile(val uuid: UUID) : Request()
         data class ToggleAppBypass(val packageName: String, val appLabel: String) : Request()
         data class ExportLogs(val content: String) : Request()
+        data class ToggleLanShare(val enabled: Boolean) : Request()
     }
 
     private enum class ProxySection {
@@ -992,6 +1003,239 @@ class MainDesign(context: Context) : Design<MainDesign.Request>(context) {
         }
     }
 
+    private var lanShareDialogUpdater: ((LanShareState) -> Unit)? = null
+
+    private fun lanInterfaceLabel(type: LanInterfaceType): String = when (type) {
+        LanInterfaceType.Hotspot -> context.getString(R.string.lan_share_type_hotspot)
+        LanInterfaceType.UsbTethering -> context.getString(R.string.lan_share_type_usb)
+        LanInterfaceType.Bluetooth -> context.getString(R.string.lan_share_type_bt)
+        LanInterfaceType.Wifi -> context.getString(R.string.lan_share_type_wifi)
+        LanInterfaceType.Other -> context.getString(R.string.lan_share_type_other)
+    }
+
+    private fun formatLanPortSubtitle(state: LanShareState): String = when (state.portLabelType) {
+        LanShareState.PortType.Mixed -> context.getString(R.string.lan_share_port_mixed, state.port)
+        LanShareState.PortType.Http -> context.getString(R.string.lan_share_port_http, state.port)
+        LanShareState.PortType.Socks -> context.getString(R.string.lan_share_port_socks, state.port)
+        LanShareState.PortType.Default -> context.getString(R.string.lan_share_port_default, state.port)
+    }
+
+    suspend fun setLanShareState(state: LanShareState) {
+        withContext(Dispatchers.Main) {
+            binding.lanShareSummary = if (!state.allowLan) {
+                context.getString(R.string.lan_share_summary_disabled)
+            } else {
+                val primary = state.preferredEndpoint
+                if (primary != null) {
+                    context.getString(
+                        R.string.lan_share_summary_enabled_addr,
+                        lanInterfaceLabel(primary.type),
+                        primary.ip,
+                        state.port
+                    )
+                } else {
+                    context.getString(R.string.lan_share_summary_enabled_no_addr, state.port)
+                }
+            }
+            lanShareDialogUpdater?.invoke(state)
+        }
+    }
+
+    suspend fun showLanShareDialog(initialState: LanShareState) {
+        withContext(Dispatchers.Main) {
+            val contentView = context.layoutInflater.inflate(R.layout.dialog_lan_share, null)
+            val switchView = contentView.findViewById<SwitchMaterial>(R.id.lan_share_switch)
+            val portSubtitle = contentView.findViewById<TextView>(R.id.lan_share_port_subtitle)
+            val warningView = contentView.findViewById<TextView>(R.id.lan_share_warning)
+            val refreshBtn = contentView.findViewById<TextView>(R.id.btn_lan_share_refresh)
+            val endpointsContainer = contentView.findViewById<LinearLayout>(R.id.lan_endpoints_container)
+            val emptyView = contentView.findViewById<TextView>(R.id.lan_endpoints_empty)
+            val tipView = contentView.findViewById<TextView>(R.id.lan_share_tip)
+
+            var suppressSwitch = false
+
+            fun bindState(state: LanShareState) {
+                suppressSwitch = true
+                switchView.isChecked = state.allowLan
+                suppressSwitch = false
+
+                portSubtitle.text = formatLanPortSubtitle(state)
+                tipView.text = context.getString(R.string.lan_share_tip, state.port)
+
+                val warnings = buildList {
+                    if (state.allowLan && !state.clashRunning) {
+                        add(context.getString(R.string.lan_share_warn_stopped))
+                    }
+                    if (state.allowLan && !state.bypassPrivateNetwork) {
+                        add(context.getString(R.string.lan_share_warn_private_network))
+                    }
+                }
+                if (warnings.isEmpty()) {
+                    warningView.visibility = View.GONE
+                } else {
+                    warningView.text = warnings.joinToString("\n")
+                    warningView.visibility = View.VISIBLE
+                }
+
+                endpointsContainer.removeAllViews()
+                if (state.endpoints.isEmpty()) {
+                    emptyView.visibility = View.VISIBLE
+                } else {
+                    emptyView.visibility = View.GONE
+                    val density = context.resources.displayMetrics.density
+                    state.endpoints.forEachIndexed { idx, ep ->
+                        endpointsContainer.addView(buildEndpointCard(ep, state.port, density, idx > 0))
+                    }
+                }
+            }
+
+            switchView.setOnCheckedChangeListener { _, isChecked ->
+                if (!suppressSwitch) {
+                    request(Request.ToggleLanShare(isChecked))
+                }
+            }
+
+            refreshBtn.setOnClickListener {
+                request(Action.RefreshSettingsData)
+            }
+
+            bindState(initialState)
+            lanShareDialogUpdater = ::bindState
+
+            val dialog = AlertDialog.Builder(context)
+                .setTitle(R.string.lan_share_title)
+                .setView(contentView)
+                .setPositiveButton(R.string.lan_share_done, null)
+                .setNeutralButton(R.string.lan_share_advanced_port) { _, _ ->
+                    request(Action.OpenOverrideSettings)
+                }
+                .setOnDismissListener {
+                    lanShareDialogUpdater = null
+                }
+                .show()
+            dialog.setOnCancelListener {
+                lanShareDialogUpdater = null
+            }
+        }
+    }
+
+    private fun buildEndpointCard(
+        endpoint: LanEndpoint,
+        port: Int,
+        density: Float,
+        addTopMargin: Boolean,
+    ): View {
+        val card = MaterialCardView(context).apply {
+            radius = 12f * density
+            cardElevation = 0f
+            strokeWidth = (1 * density).toInt().coerceAtLeast(1)
+            strokeColor = if (endpoint.type == LanInterfaceType.Hotspot) {
+                (primaryColor and 0x00FFFFFF) or 0x55000000
+            } else {
+                0x1F808080
+            }
+            setCardBackgroundColor(context.resolveThemedColor(android.R.attr.colorBackground))
+            isClickable = true
+            isFocusable = true
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+            ).apply {
+                if (addTopMargin) topMargin = (8 * density).toInt()
+            }
+        }
+
+        val row = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            val padH = (12 * density).toInt()
+            val padV = (10 * density).toInt()
+            setPadding(padH, padV, padH, padV)
+        }
+
+        val badge = TextView(context).apply {
+            text = lanInterfaceLabel(endpoint.type)
+            textSize = 11f
+            setTextColor(
+                if (endpoint.type == LanInterfaceType.Hotspot) primaryColor
+                else context.resolveThemedColor(android.R.attr.textColorSecondary)
+            )
+            val bg = GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE
+                cornerRadius = 999f * density
+                setColor(
+                    if (endpoint.type == LanInterfaceType.Hotspot) {
+                        (primaryColor and 0x00FFFFFF) or 0x1F000000
+                    } else {
+                        0x14808080
+                    }
+                )
+            }
+            background = bg
+            setPadding((8 * density).toInt(), (3 * density).toInt(), (8 * density).toInt(), (3 * density).toInt())
+        }
+
+        val textCol = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+                marginStart = (10 * density).toInt()
+                marginEnd = (8 * density).toInt()
+            }
+        }
+
+        val addrView = TextView(context).apply {
+            text = "${endpoint.ip}:$port"
+            textSize = 14f
+            fontFeatureSettings = "tnum"
+            setTextColor(context.resolveThemedColor(android.R.attr.textColorPrimary))
+        }
+
+        val ifaceView = TextView(context).apply {
+            text = endpoint.interfaceName
+            textSize = 11f
+            alpha = 0.6f
+            setTextColor(context.resolveThemedColor(android.R.attr.textColorSecondary))
+        }
+
+        textCol.addView(addrView)
+        textCol.addView(ifaceView)
+
+        val copyIcon = ImageView(context).apply {
+            setImageResource(R.drawable.ic_baseline_content_copy)
+            alpha = 0.65f
+            val size = (18 * density).toInt()
+            layoutParams = LinearLayout.LayoutParams(size, size)
+        }
+
+        row.addView(badge)
+        row.addView(textCol)
+        row.addView(copyIcon)
+        card.addView(row)
+
+        card.setOnClickListener {
+            val clipboard = context.getSystemService<ClipboardManager>()
+            clipboard?.setPrimaryClip(ClipData.newPlainText("proxy-ip", endpoint.ip))
+            Toast.makeText(
+                context,
+                context.getString(R.string.lan_share_copied_ip, endpoint.ip, port),
+                Toast.LENGTH_SHORT
+            ).show()
+        }
+        card.setOnLongClickListener {
+            val full = "${endpoint.ip}:$port"
+            val clipboard = context.getSystemService<ClipboardManager>()
+            clipboard?.setPrimaryClip(ClipData.newPlainText("proxy-host-port", full))
+            Toast.makeText(
+                context,
+                context.getString(R.string.lan_share_copied_host_port, endpoint.ip, port),
+                Toast.LENGTH_SHORT
+            ).show()
+            true
+        }
+
+        return card
+    }
+
     private fun switchTab(tabId: Int) {
         activeTabId = tabId
         binding.tabHome.visibility = if (tabId == R.id.nav_home) View.VISIBLE else View.GONE
@@ -1000,6 +1244,7 @@ class MainDesign(context: Context) : Design<MainDesign.Request>(context) {
         when (tabId) {
             R.id.nav_home -> request(Action.RefreshHomeData)
             R.id.nav_proxy -> request(Action.RefreshProxyData)
+            R.id.nav_settings -> request(Action.RefreshSettingsData)
         }
     }
 
