@@ -4,18 +4,46 @@ on:
   workflow_dispatch:
     inputs:
       release-tag:
-        description: 'Release Tag (v2.x.x)'
+        description: 'Release Tag (e.g. v2.11.38)'
         required: true
+        type: string
+      release-notes:
+        description: 'Release Notes (optional, auto-generated if empty)'
+        required: false
+        default: ''
+        type: string
+
+permissions:
+  contents: write
 
 jobs:
   BuildRelease:
     runs-on: ubuntu-latest
     steps:
+      - name: Validate Release Secrets
+        env:
+          SIGNING_KEYSTORE_BASE64: ${{ secrets.SIGNING_KEYSTORE_BASE64 }}
+          SIGNING_STORE_PASSWORD: ${{ secrets.SIGNING_STORE_PASSWORD }}
+          SIGNING_KEY_ALIAS: ${{ secrets.SIGNING_KEY_ALIAS }}
+          SIGNING_KEY_PASSWORD: ${{ secrets.SIGNING_KEY_PASSWORD }}
+        run: |
+          missing=0
+          for var in SIGNING_KEYSTORE_BASE64 SIGNING_STORE_PASSWORD SIGNING_KEY_ALIAS SIGNING_KEY_PASSWORD; do
+            if [ -z "${!var}" ]; then
+              echo "::error::Missing required GitHub Actions secret: $var"
+              missing=1
+            fi
+          done
+          if [ "$missing" -ne 0 ]; then
+            echo "Please configure all 4 signing secrets in Settings -> Secrets and variables -> Actions."
+            exit 1
+          fi
+
       - name: Checkout Repository
         uses: actions/checkout@v6
         with:
           fetch-depth: 0
-      
+
       - name: Checkout submodules
         run: git submodule update --init --recursive --force
 
@@ -47,87 +75,103 @@ jobs:
           key: ${{ runner.os }}-go-${{ hashFiles('**/go.sum') }}
           restore-keys: |
             ${{ runner.os }}-go-
-      
-      - name: Convert and set version env
+
+      - name: Parse and Bump Version in build.gradle.kts
         id: process-version
-        run: |
-          VERSION_TAG=${{ inputs.release-tag }}
-          VERSION_TAG=${VERSION_TAG#v}                              # remove the 'v' prefix
-          IFS='.' read -ra VERSION_PARTS <<< "$VERSION_TAG"         # split into array
-          VERSION_CODE=$(printf "%1d%02d%03d" "${VERSION_PARTS[0]}" "${VERSION_PARTS[1]}" "${VERSION_PARTS[2]}")
-          
-          echo "versonName=$VERSION_TAG" >> $GITHUB_OUTPUT          # "1.2.3"
-          echo "versonCode=$VERSION_CODE" >> $GITHUB_OUTPUT         # "102003"
-      
-      # Re-write version in build.gradle.kts
-      - name: Re-write version
-        uses: Devofure/advance-android-version-actions@v1.5
-        with:
-          gradlePath: build.gradle.kts
-          versionCode: ${{ steps.process-version.outputs.versonCode }}
-          versionName: ${{ steps.process-version.outputs.versonName }}
-      
-      # If any change found, commit it and push
-      - name: Commit and push if changes
-        run: |
-          changes=$(git diff --name-only origin/main | wc -l)
-          if [ $changes -gt 0 ]
-          then
-            newVersionName=${{ steps.process-version.outputs.versonName }}
-            newVersionCode=${{ steps.process-version.outputs.versonCode }}
-            git config --global user.name 'GitHub Action'
-            git config --global user.email 'action@github.com'
-            git add build.gradle.kts
-            git commit -am "Bump version to $newVersionName ($newVersionCode)"
-            git tag "v$newVersionName"
-            git push --follow-tags
-          fi
-
-      - name: Update CA
-        run: |
-          sudo apt-get update && sudo apt-get install ca-certificates
-          sudo update-ca-certificates
-          cp -f /etc/ssl/certs/ca-certificates.crt core/src/foss/golang/clash/component/ca/ca-certificates.crt
-
-      - name: Signing properties
         env:
+          INPUT_TAG: ${{ inputs.release-tag }}
+        run: |
+          python3 - << 'PY'
+          import os, re, sys
+
+          raw_tag = os.environ["INPUT_TAG"].strip()
+          ver = raw_tag.lstrip("vV")
+          m = re.match(r"^(\d+)\.(\d+)\.(\d+)(?:\.(\d+))?$", ver)
+          if not m:
+              print(f"::error::Invalid release-tag '{raw_tag}'. Expected format like v2.11.38", file=sys.stderr)
+              sys.exit(1)
+
+          major, minor, patch = int(m.group(1)), int(m.group(2)), int(m.group(3))
+          extra = int(m.group(4)) if m.group(4) is not None else None
+          if extra is None:
+              version_code = major * 100000 + minor * 1000 + patch
+          else:
+              version_code = major * 1000000 + minor * 10000 + patch * 100 + extra
+
+          normalized_tag = f"v{ver}"
+
+          with open("build.gradle.kts", "r", encoding="utf-8") as f:
+              content = f.read()
+
+          new_content, n1 = re.subn(r'versionName\s*=\s*"[^"]+"', f'versionName = "{ver}"', content, count=1)
+          new_content, n2 = re.subn(r'versionCode\s*=\s*\d+', f'versionCode = {version_code}', new_content, count=1)
+          if n1 != 1 or n2 != 1:
+              print("::error::Failed to update versionName/versionCode in build.gradle.kts", file=sys.stderr)
+              sys.exit(1)
+
+          with open("build.gradle.kts", "w", encoding="utf-8") as f:
+              f.write(new_content)
+
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as out:
+              out.write(f"versionName={ver}\n")
+              out.write(f"versionCode={version_code}\n")
+              out.write(f"tagName={normalized_tag}\n")
+
+          print(f"Prepared release {normalized_tag}: versionName={ver}, versionCode={version_code}")
+          PY
+
+      - name: Configure MyMetaClash App ID and Personal Keystore
+        env:
+          SIGNING_KEYSTORE_BASE64: ${{ secrets.SIGNING_KEYSTORE_BASE64 }}
           SIGNING_STORE_PASSWORD: ${{ secrets.SIGNING_STORE_PASSWORD }}
           SIGNING_KEY_ALIAS: ${{ secrets.SIGNING_KEY_ALIAS }}
           SIGNING_KEY_PASSWORD: ${{ secrets.SIGNING_KEY_PASSWORD }}
         run: |
-          touch signing.properties
-          echo keystore.password="$SIGNING_STORE_PASSWORD" > signing.properties
-          echo key.alias="$SIGNING_KEY_ALIAS" >> signing.properties
-          echo key.password="$SIGNING_KEY_PASSWORD" >> signing.properties
-            
-          echo "cat signing.properties"
-          cat signing.properties
+          cat << 'EOF' > local.properties
+          custom.application.id=com.mymetaclash
+          remove.suffix=true
+          EOF
 
-      - name: Release Build
-        if: success()
-        run: ./gradlew --no-daemon app:assembleMetaRelease
+          printf '%s' "$SIGNING_KEYSTORE_BASE64" | tr -d '[:space:]' | base64 -d > mymetaclash.jks
 
-      - name: Tag Repo
-        uses: richardsimko/update-tag@v3
-        with:
-          tag_name: ${{ inputs.release-tag }}
+          cat << EOF > signing.properties
+          keystore.file=mymetaclash.jks
+          keystore.password=$SIGNING_STORE_PASSWORD
+          key.alias=$SIGNING_KEY_ALIAS
+          key.password=$SIGNING_KEY_PASSWORD
+          EOF
+
+      - name: Build Signed Alpha Release APK
+        run: ./gradlew --no-daemon app:assembleAlphaRelease
+
+      - name: Cleanup Temporary Signing Files
+        if: always()
+        run: rm -f mymetaclash.jks signing.properties local.properties
+
+      - name: Commit Version Bump and Push Tag
+        run: |
+          git config --global user.name 'github-actions[bot]'
+          git config --global user.email 'github-actions[bot]@users.noreply.github.com'
+          if ! git diff --quiet build.gradle.kts; then
+            git add build.gradle.kts
+            git commit -m "chore(release): bump version to ${{ steps.process-version.outputs.tagName }} (${{ steps.process-version.outputs.versionCode }})"
+            git push origin HEAD
+          fi
+          git tag -f -a "${{ steps.process-version.outputs.tagName }}" -m "MyMetaClash ${{ steps.process-version.outputs.tagName }}"
+          git push origin "refs/tags/${{ steps.process-version.outputs.tagName }}" --force
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-
-      - name: Upload Release
-        uses: softprops/action-gh-release@v3
-        if: ${{ success() }}
         with:
-          tag_name: ${{ inputs.release-tag }}
-          files: app/build/outputs/apk/meta/release/*
-          generate_release_notes: true
-
-      - name: Release Changelog Builder
-        uses: mikepenz/release-changelog-builder-action@v6
-        with:
-          configurationJson: |
-            {
-              "ignore_labels": [
-                "Update"
-              ],
-            }
+          tag_name: ${{ steps.process-version.outputs.tagName }}
+          name: MyMetaClash ${{ steps.process-version.outputs.tagName }}
+          body: ${{ inputs.release-notes }}
+          generate_release_notes: ${{ inputs.release-notes == '' }}
+          prerelease: false
+          make_latest: true
+          files: |
+            app/build/outputs/apk/alpha/release/*-arm64-v8a-release.apk
+            app/build/outputs/apk/alpha/release/*-armeabi-v7a-release.apk
+            app/build/outputs/apk/alpha/release/*-universal-release.apk
