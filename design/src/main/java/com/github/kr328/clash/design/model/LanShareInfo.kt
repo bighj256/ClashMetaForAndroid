@@ -1,5 +1,6 @@
 package com.github.kr328.clash.design.model
 
+import com.github.kr328.clash.service.data.LanDeviceStat
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.net.Inet4Address
@@ -24,13 +25,18 @@ data class LanShareState(
     val port: Int,
     val portLabelType: PortType,
     val bindAddress: String?,
+    val authEnabled: Boolean = false,
+    val authUsername: String = "",
+    val authPassword: String = "",
     val bypassPrivateNetwork: Boolean,
     val clashRunning: Boolean,
     val endpoints: List<LanEndpoint>,
+    val devices: List<LanDeviceStat> = emptyList(),
     val lanTodayUpload: Long = 0L,
     val lanTodayDownload: Long = 0L,
     val lanTotalUpload: Long = 0L,
     val lanTotalDownload: Long = 0L,
+    val lanActiveDeviceCount: Int = 0,
     val lanDeviceCount: Int = 0,
 ) {
     enum class PortType {

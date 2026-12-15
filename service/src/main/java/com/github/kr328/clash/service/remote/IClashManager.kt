@@ -15,6 +15,9 @@ interface IClashManager {
     fun queryConnectionsJson(): String
     fun queryProxyHistoryJson(): String
     fun clearConnectionHistory()
+    fun queryLanDevicesJson(): String
+    fun renameLanDevice(deviceKey: String, customName: String)
+    fun deleteLanDevice(deviceKey: String)
     fun queryLogsJson(): String
     fun clearLogs()
     fun queryProxyGroupNames(excludeNotSelectable: Boolean): List<String>

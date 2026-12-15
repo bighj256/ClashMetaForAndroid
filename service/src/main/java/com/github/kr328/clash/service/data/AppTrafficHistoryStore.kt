@@ -48,6 +48,7 @@ data class ProxyHistorySnapshot(
     val profileId: String = "",
     val appGroupStats: List<PersistedAppGroupStat> = emptyList(),
     val recentConnections: List<ConnectionInfo> = emptyList(),
+    val lanDeviceNames: Map<String, String> = emptyMap(),
 ) {
     companion object {
         private val json = Json {

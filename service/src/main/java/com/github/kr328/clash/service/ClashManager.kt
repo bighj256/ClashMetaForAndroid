@@ -5,6 +5,7 @@ import com.github.kr328.clash.common.log.Log
 import com.github.kr328.clash.core.Clash
 import com.github.kr328.clash.core.model.*
 import com.github.kr328.clash.service.data.ConnectionRecordStore
+import com.github.kr328.clash.service.data.LanDevicesSnapshot
 import com.github.kr328.clash.service.data.ProxyHistorySnapshot
 import com.github.kr328.clash.service.data.Selection
 import com.github.kr328.clash.service.data.SelectionDao
@@ -75,6 +76,23 @@ class ClashManager(private val context: Context) : IClashManager,
 
     override fun clearConnectionHistory() {
         ConnectionRecordStore.clear(context)
+    }
+
+    override fun queryLanDevicesJson(): String {
+        if (StatusProvider.serviceRunning) {
+            runCatching {
+                ConnectionRecordStore.syncAndPersist(context, Clash.queryConnections())
+            }
+        }
+        return LanDevicesSnapshot.toJson(ConnectionRecordStore.queryLanDevicesSnapshot(context))
+    }
+
+    override fun renameLanDevice(deviceKey: String, customName: String) {
+        ConnectionRecordStore.renameLanDevice(context, deviceKey, customName)
+    }
+
+    override fun deleteLanDevice(deviceKey: String) {
+        ConnectionRecordStore.deleteLanDevice(context, deviceKey)
     }
 
     override fun queryLogsJson(): String {

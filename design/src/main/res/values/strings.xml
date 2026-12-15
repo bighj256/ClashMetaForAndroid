@@ -500,9 +500,9 @@
     <string name="clear_app_traffic_title">Clear App Traffic History</string>
     <string name="clear_app_traffic_summary">Clear saved app and connection records for active profile</string>
 
-    <!-- Hotspot / LAN Proxy Sharing -->
-    <string name="lan_share_title">Hotspot / LAN Share</string>
-    <string name="lan_share_summary_disabled">Off · Tap to enable hotspot proxy sharing</string>
+    <!-- Proxy Share (Hotspot / LAN Forwarding) -->
+    <string name="lan_share_title">Proxy Share</string>
+    <string name="lan_share_summary_disabled">Off · Tap to configure hotspot &amp; LAN sharing</string>
     <string name="lan_share_summary_enabled_addr">On · %1$s %2$s:%3$d</string>
     <string name="lan_share_summary_enabled_no_addr">On · Port %1$d (no hotspot or Wi-Fi detected)</string>
     <string name="lan_share_switch_title">Allow LAN &amp; Hotspot Connections</string>
@@ -524,16 +524,57 @@
     <string name="lan_share_type_other">LAN</string>
     <string name="lan_share_copied_ip">Copied IP: %1$s (port %2$d)</string>
     <string name="lan_share_copied_host_port">Copied %1$s:%2$d</string>
-    <string name="lan_share_enabled_toast">LAN / Hotspot sharing enabled (port %1$d)</string>
-    <string name="lan_share_disabled_toast">LAN / Hotspot sharing disabled</string>
+    <string name="lan_share_enabled_toast">Proxy sharing enabled (port %1$d)</string>
+    <string name="lan_share_disabled_toast">Proxy sharing disabled</string>
     <string name="lan_share_advanced_port">Port Settings</string>
     <string name="lan_share_done">Done</string>
-    <string name="lan_share_stats_title">Hotspot / LAN Shared Traffic</string>
+    <string name="lan_share_stats_title">Shared Devices &amp; Traffic</string>
     <string name="lan_share_stats_today">Today Shared</string>
     <string name="lan_share_stats_total">Total Shared</string>
-    <string name="lan_share_stats_devices">%1$d shared devices recorded</string>
+    <string name="lan_share_stats_devices">%1$d online · %2$d recorded</string>
     <string name="lan_client_default_label">Hotspot / LAN Device</string>
     <string name="lan_client_label_format">Shared · %1$s</string>
+    <string name="proxy_share_basic_section">Sharing Controls</string>
+    <string name="proxy_share_switch_summary_on">On · Forwarding proxy to connected hotspot &amp; LAN devices</string>
+    <string name="proxy_share_switch_summary_off">Off · Enable to share proxy with hotspot devices</string>
+    <string name="proxy_share_port_title">Listen Port</string>
+    <string name="proxy_share_port_dialog_title">Change Proxy Listen Port</string>
+    <string name="proxy_share_port_hint">Enter port (1024 - 65535) for mixed HTTP/SOCKS</string>
+    <string name="proxy_share_port_invalid">Enter a valid port between 1024 and 65535</string>
+    <string name="proxy_share_port_updated">Listen port updated to %1$d</string>
+    <string name="proxy_share_auth_switch_title">Username &amp; Password Auth</string>
+    <string name="proxy_share_auth_switch_summary_on">On · Clients must authenticate before using the proxy</string>
+    <string name="proxy_share_auth_switch_summary_off">Off · Open access for LAN &amp; hotspot devices</string>
+    <string name="proxy_share_auth_cred_title">Proxy Credentials</string>
+    <string name="proxy_share_auth_cred_summary_set">User: %1$s · Tap to change username or password</string>
+    <string name="proxy_share_auth_cred_summary_empty">Not configured · Tap to set username &amp; password</string>
+    <string name="proxy_share_auth_dialog_title">Configure Proxy Authentication</string>
+    <string name="proxy_share_auth_user_hint">Username (e.g. admin)</string>
+    <string name="proxy_share_auth_pass_hint">Password</string>
+    <string name="proxy_share_auth_invalid">Username and password cannot be empty or contain colons</string>
+    <string name="proxy_share_auth_enabled_toast">Proxy authentication enabled (user: %1$s)</string>
+    <string name="proxy_share_auth_disabled_toast">Proxy authentication disabled</string>
+    <string name="proxy_share_devices_header">Shared Devices</string>
+    <string name="proxy_share_devices_hint">Tracked by MAC address (IP fallback when OS restricts ARP). Tap to rename or inspect history.</string>
+    <string name="proxy_share_devices_empty">No shared devices yet.\nConnect a device to your hotspot with proxy configured to see it here.</string>
+    <string name="proxy_share_device_online">Online</string>
+    <string name="proxy_share_device_offline">Offline</string>
+    <string name="proxy_share_device_mac_ip">MAC: %1$s · IP: %2$s</string>
+    <string name="proxy_share_device_ip_only">IP: %1$s (MAC restricted by OS)</string>
+    <string name="proxy_share_device_today_fmt">Today %1$s</string>
+    <string name="proxy_share_device_total_fmt">Total %1$s</string>
+    <string name="proxy_share_device_rename">Rename</string>
+    <string name="proxy_share_device_rename_title">Rename Device</string>
+    <string name="proxy_share_device_rename_hint">Custom name (e.g. My iPad). Leave empty to reset.</string>
+    <string name="proxy_share_device_renamed_toast">Device renamed and synced to Proxy tab</string>
+    <string name="proxy_share_device_delete">Delete</string>
+    <string name="proxy_share_device_delete_confirm">Delete shared device "%1$s" and its traffic history?</string>
+    <string name="proxy_share_device_deleted_toast">Device record deleted</string>
+    <string name="proxy_share_device_history_title">Daily History (Last 30 Days)</string>
+    <string name="proxy_share_device_no_daily">No daily records yet</string>
+    <string name="proxy_share_device_detail_meta">MAC: %1$s\nLast IP: %2$s\nActive Conns: %3$d · Total Conns: %4$d\nLast Seen: %5$s</string>
+    <string name="proxy_share_device_mac_restricted">Restricted by Android OS</string>
+    <string name="proxy_share_device_usage_block">Today: %1$s (↑ %2$s / ↓ %3$s)\nLast 7 Days: %4$s\nLast 30 Days: %5$s\nAll Time: %6$s (↑ %7$s / ↓ %8$s)</string>
 
     <!-- In-App Update -->
     <string name="check_update_title">Check for Updates</string>

@@ -202,11 +202,7 @@ class MainActivity : BaseActivity<MainDesign>() {
                                     launch { design.fetchLanShareStatus() }
                                 }
                                 MainDesign.Action.OpenLanShare -> {
-                                    launch {
-                                        val state = fetchLanShareState()
-                                        design.setLanShareState(state)
-                                        design.showLanShareDialog(state)
-                                    }
+                                    startActivity(ProxyShareActivity::class.intent)
                                 }
                                 MainDesign.Action.QuickSwitchProfile -> {
                                     launch {
@@ -357,9 +353,14 @@ class MainActivity : BaseActivity<MainDesign>() {
                                     toggleAppBypass(design, it.packageName, it.appLabel)
                                 }
                             }
-                            is MainDesign.Request.ToggleLanShare -> {
+                            is MainDesign.Request.RenameLanDevice -> {
                                 launch {
-                                    toggleLanShare(design, it.enabled)
+                                    withClashSafe { renameLanDevice(it.deviceKey, it.customName) }
+                                    design.fetchProxyHistory()
+                                    design.showToast(
+                                        DesignR.string.proxy_share_device_renamed_toast,
+                                        ToastDuration.Short
+                                    )
                                 }
                             }
                             is MainDesign.Request.ExportLogs -> {
@@ -450,7 +451,7 @@ class MainActivity : BaseActivity<MainDesign>() {
         setTrafficStats(TrafficStatsSummary.fromJson(raw))
     }
 
-    private suspend fun fetchLanShareState(): LanShareState {
+    private suspend fun MainDesign.fetchLanShareStatus() {
         val override = withClashSafe { queryOverride(Clash.OverrideSlot.Persist) }
         val allowLan = override?.allowLan == true
         val (port, portType) = when {
@@ -459,80 +460,19 @@ class MainActivity : BaseActivity<MainDesign>() {
             (override?.socksPort ?: 0) > 0 -> override!!.socksPort!! to LanShareState.PortType.Socks
             else -> 7890 to LanShareState.PortType.Default
         }
-        val bypassPrivate = runCatching { ServiceStore(this).bypassPrivateNetwork }.getOrDefault(true)
+        val bypassPrivate = runCatching { ServiceStore(this@MainActivity).bypassPrivateNetwork }.getOrDefault(true)
         val endpoints = LanNetworkDetector.detectEndpoints()
-
-        val historySnapshot = withClashSafe { queryProxyHistoryJson() }
-            ?.let { ProxyHistorySnapshot.fromJson(it) }
-        val lanStats = historySnapshot?.appGroupStats
-            ?.filter { it.packageKey.startsWith("lan:") }
-            .orEmpty()
-        val lanTodayUp = lanStats.sumOf { it.todayUploadBytes }
-        val lanTodayDown = lanStats.sumOf { it.todayDownloadBytes }
-        val lanTotalUp = lanStats.sumOf { it.uploadBytes }
-        val lanTotalDown = lanStats.sumOf { it.downloadBytes }
-        val lanDeviceCount = lanStats.map { it.packageKey }.distinct().size
-
-        return LanShareState(
-            allowLan = allowLan,
-            port = port,
-            portLabelType = portType,
-            bindAddress = override?.bindAddress,
-            bypassPrivateNetwork = bypassPrivate,
-            clashRunning = clashRunning,
-            endpoints = endpoints,
-            lanTodayUpload = lanTodayUp,
-            lanTodayDownload = lanTodayDown,
-            lanTotalUpload = lanTotalUp,
-            lanTotalDownload = lanTotalDown,
-            lanDeviceCount = lanDeviceCount,
+        setLanShareState(
+            LanShareState(
+                allowLan = allowLan,
+                port = port,
+                portLabelType = portType,
+                bindAddress = override?.bindAddress,
+                bypassPrivateNetwork = bypassPrivate,
+                clashRunning = clashRunning,
+                endpoints = endpoints,
+            )
         )
-    }
-
-    private suspend fun MainDesign.fetchLanShareStatus() {
-        setLanShareState(fetchLanShareState())
-    }
-
-    private suspend fun toggleLanShare(design: MainDesign, enabled: Boolean) {
-        val appliedPort = withClashSafe {
-            val cfg = queryOverride(Clash.OverrideSlot.Persist)
-            if (enabled) {
-                cfg.allowLan = true
-                val hasPort = (cfg.mixedPort ?: 0) > 0 ||
-                    (cfg.httpPort ?: 0) > 0 ||
-                    (cfg.socksPort ?: 0) > 0
-                if (!hasPort) {
-                    cfg.mixedPort = 7890
-                }
-                val bind = cfg.bindAddress?.trim()
-                if (bind == "127.0.0.1" || bind == "localhost") {
-                    cfg.bindAddress = "*"
-                }
-            } else {
-                cfg.allowLan = false
-            }
-            patchOverride(Clash.OverrideSlot.Persist, cfg)
-            when {
-                (cfg.mixedPort ?: 0) > 0 -> cfg.mixedPort!!
-                (cfg.httpPort ?: 0) > 0 -> cfg.httpPort!!
-                (cfg.socksPort ?: 0) > 0 -> cfg.socksPort!!
-                else -> 7890
-            }
-        }
-
-        val updated = fetchLanShareState()
-        design.setLanShareState(updated)
-
-        if (appliedPort != null) {
-            val msg = if (enabled) {
-                getString(DesignR.string.lan_share_enabled_toast, appliedPort)
-            } else {
-                getString(DesignR.string.lan_share_disabled_toast)
-            }
-            withContext(Dispatchers.Main) {
-                Toast.makeText(this@MainActivity, msg, Toast.LENGTH_SHORT).show()
-            }
-        }
     }
 
     private suspend fun MainDesign.fetchProxyOverview() {

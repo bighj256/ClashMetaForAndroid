@@ -43,13 +43,30 @@ class AppMetaResolver(private val context: Context) {
     private val pkgCache = ConcurrentHashMap<String, ResolvedAppMeta>()
     private val uidCache = ConcurrentHashMap<Int, String>()
 
+    @Volatile
+    private var lanDeviceNames: Map<String, String> = emptyMap()
+
+    fun updateLanDeviceNames(aliases: Map<String, String>) {
+        lanDeviceNames = aliases
+    }
+
     fun resolve(uid: Int, processName: String): ResolvedAppMeta {
         if (processName.startsWith("lan:")) {
-            val ip = processName.removePrefix("lan:").trim()
-            val label = if (ip.isBlank() || ip == "shared") {
-                lanDefaultLabel
+            val customName = lanDeviceNames[processName]?.trim().orEmpty()
+            val label = if (customName.isNotEmpty()) {
+                customName
             } else {
-                context.getString(R.string.lan_client_label_format, ip)
+                val rawKey = processName.removePrefix("lan:").trim()
+                val readableId = when {
+                    rawKey.startsWith("mac:") -> rawKey.removePrefix("mac:").uppercase()
+                    rawKey.startsWith("ip:") -> rawKey.removePrefix("ip:")
+                    else -> rawKey
+                }
+                if (readableId.isBlank() || readableId == "shared") {
+                    lanDefaultLabel
+                } else {
+                    context.getString(R.string.lan_client_label_format, readableId)
+                }
             }
             return ResolvedAppMeta(
                 packageName = processName,

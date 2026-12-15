@@ -409,9 +409,9 @@
     <string name="clear_app_traffic_title">清空应用流量记录</string>
     <string name="clear_app_traffic_summary">清空当前订阅配置下的应用与连接流量历史</string>
 
-    <!-- 热点 / 局域网代理共享 -->
-    <string name="lan_share_title">热点 / 局域网共享</string>
-    <string name="lan_share_summary_disabled">未开启 · 点击一键配置热点代理转发</string>
+    <!-- 代理共享（热点 / 局域网代理转发） -->
+    <string name="lan_share_title">代理共享</string>
+    <string name="lan_share_summary_disabled">未开启 · 点击配置热点与局域网代理转发</string>
     <string name="lan_share_summary_enabled_addr">已开启 · %1$s %2$s:%3$d</string>
     <string name="lan_share_summary_enabled_no_addr">已开启 · 端口 %1$d（未检测到热点或 Wi-Fi）</string>
     <string name="lan_share_switch_title">允许局域网与热点连接</string>
@@ -433,16 +433,57 @@
     <string name="lan_share_type_other">局域网</string>
     <string name="lan_share_copied_ip">已复制 IP：%1$s（端口 %2$d）</string>
     <string name="lan_share_copied_host_port">已复制 %1$s:%2$d</string>
-    <string name="lan_share_enabled_toast">已开启局域网共享（端口 %1$d）</string>
-    <string name="lan_share_disabled_toast">已关闭局域网共享</string>
+    <string name="lan_share_enabled_toast">已开启代理共享（端口 %1$d）</string>
+    <string name="lan_share_disabled_toast">已关闭代理共享</string>
     <string name="lan_share_advanced_port">端口设置</string>
     <string name="lan_share_done">完成</string>
-    <string name="lan_share_stats_title">热点 / 局域网共享流量</string>
+    <string name="lan_share_stats_title">共享设备与流量统计</string>
     <string name="lan_share_stats_today">今日共享</string>
     <string name="lan_share_stats_total">累计共享</string>
-    <string name="lan_share_stats_devices">已记录 %1$d 台共享设备</string>
+    <string name="lan_share_stats_devices">活跃 %1$d 台 · 共记录 %2$d 台</string>
     <string name="lan_client_default_label">热点 / 局域网设备</string>
     <string name="lan_client_label_format">共享设备 · %1$s</string>
+    <string name="proxy_share_basic_section">共享控制</string>
+    <string name="proxy_share_switch_summary_on">已开启 · 允许同局域网与热点设备通过本机代理上网</string>
+    <string name="proxy_share_switch_summary_off">未开启 · 打开后可将代理转发给连热点的设备</string>
+    <string name="proxy_share_port_title">代理监听端口</string>
+    <string name="proxy_share_port_dialog_title">修改代理监听端口</string>
+    <string name="proxy_share_port_hint">输入端口号（1024 - 65535），将设为复合端口</string>
+    <string name="proxy_share_port_invalid">请输入 1024 到 65535 之间的有效端口号</string>
+    <string name="proxy_share_port_updated">监听端口已切换为 %1$d</string>
+    <string name="proxy_share_auth_switch_title">账号密码认证</string>
+    <string name="proxy_share_auth_switch_summary_on">已开启 · 其他设备连接代理时需验证账号密码</string>
+    <string name="proxy_share_auth_switch_summary_off">未开启 · 局域网与热点内设备免密直连</string>
+    <string name="proxy_share_auth_cred_title">认证账号与密码</string>
+    <string name="proxy_share_auth_cred_summary_set">用户名：%1$s · 点击修改账号或密码</string>
+    <string name="proxy_share_auth_cred_summary_empty">未设置 · 点击配置代理登录凭证</string>
+    <string name="proxy_share_auth_dialog_title">配置代理认证凭证</string>
+    <string name="proxy_share_auth_user_hint">用户名（如 admin）</string>
+    <string name="proxy_share_auth_pass_hint">密码</string>
+    <string name="proxy_share_auth_invalid">用户名和密码均不能为空，且不能包含冒号</string>
+    <string name="proxy_share_auth_enabled_toast">已开启账号密码认证（用户：%1$s）</string>
+    <string name="proxy_share_auth_disabled_toast">已关闭账号密码认证</string>
+    <string name="proxy_share_devices_header">共享设备列表</string>
+    <string name="proxy_share_devices_hint">按设备 MAC 识别（系统限制时回退 IP），点击可改名或查看历史用量</string>
+    <string name="proxy_share_devices_empty">暂无共享设备记录。\n其他设备连上热点并填好代理上网后，会自动出现在这里。</string>
+    <string name="proxy_share_device_online">在线</string>
+    <string name="proxy_share_device_offline">离线</string>
+    <string name="proxy_share_device_mac_ip">MAC：%1$s · IP：%2$s</string>
+    <string name="proxy_share_device_ip_only">IP：%1$s（系统限制读取 MAC）</string>
+    <string name="proxy_share_device_today_fmt">今日 %1$s</string>
+    <string name="proxy_share_device_total_fmt">累计 %1$s</string>
+    <string name="proxy_share_device_rename">重命名</string>
+    <string name="proxy_share_device_rename_title">修改设备名称</string>
+    <string name="proxy_share_device_rename_hint">输入备注名（如：我的 iPad），留空恢复默认</string>
+    <string name="proxy_share_device_renamed_toast">设备名称已更新，代理页已同步</string>
+    <string name="proxy_share_device_delete">删除记录</string>
+    <string name="proxy_share_device_delete_confirm">确定删除「%1$s」的共享设备记录和历史流量统计吗？</string>
+    <string name="proxy_share_device_deleted_toast">已删除该设备记录</string>
+    <string name="proxy_share_device_history_title">历史每日用量（近 30 天）</string>
+    <string name="proxy_share_device_no_daily">暂无按天历史记录</string>
+    <string name="proxy_share_device_detail_meta">MAC 地址：%1$s\n最近 IP：%2$s\n当前活跃连接：%3$d · 累计连接：%4$d\n最近活跃：%5$s</string>
+    <string name="proxy_share_device_mac_restricted">系统限制无法读取</string>
+    <string name="proxy_share_device_usage_block">今日：%1$s（↑ %2$s / ↓ %3$s）\n近 7 天：%4$s\n近 30 天：%5$s\n累计总计：%6$s（↑ %7$s / ↓ %8$s）</string>
 
     <!-- 应用内检查与下载更新 -->
     <string name="check_update_title">检查更新</string>

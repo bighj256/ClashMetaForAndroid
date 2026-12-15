@@ -24,14 +24,14 @@ object ConnectionRecordStore {
         }.getOrDefault("")
     }
 
-    private fun resolvePackageKey(context: Context, conn: ConnectionInfo): String {
+    private fun resolvePackageKey(context: Context, conn: ConnectionInfo): Pair<String, LanResolvedIdentity?> {
         if (conn.isLanClient) {
-            val ip = conn.srcIp.trim()
-            return if (ip.isNotBlank()) "lan:$ip" else "lan:shared"
+            val identity = LanClientIdentityResolver.resolve(conn.srcIp)
+            return "lan:${identity.deviceKey}" to identity
         }
         val proc = conn.process.trim()
         if (proc.isNotBlank() && proc.contains('.')) {
-            return proc
+            return proc to null
         }
         if (conn.uid > 0) {
             val cached = uidPkgCache.getOrPut(conn.uid) {
@@ -39,10 +39,10 @@ object ConnectionRecordStore {
                     context.packageManager.getPackagesForUid(conn.uid)?.firstOrNull()
                 }.getOrNull().orEmpty()
             }
-            if (cached.isNotBlank()) return cached
-            return if (proc.isNotBlank()) proc else "uid:${conn.uid}"
+            if (cached.isNotBlank()) return cached to null
+            return (if (proc.isNotBlank()) proc else "uid:${conn.uid}") to null
         }
-        return proc.ifBlank { "system" }
+        return proc.ifBlank { "system" } to null
     }
 
     @Synchronized
@@ -57,13 +57,14 @@ object ConnectionRecordStore {
         val activeIds = HashSet<String>(live.size * 2)
 
         val aggDeltas = LinkedHashMap<Pair<String, String>, AppGroupDelta>()
+        val lanDeltas = LinkedHashMap<String, LanDeviceDelta>()
         val changedConnections = ArrayList<ConnectionInfo>()
 
         for (rawConn in live) {
             if (rawConn.id.isBlank()) continue
             activeIds.add(rawConn.id)
 
-            val pkgKey = resolvePackageKey(context, rawConn)
+            val (pkgKey, lanIdentity) = resolvePackageKey(context, rawConn)
             val normalizedConn = if (rawConn.process.isBlank() && pkgKey != "system" && !pkgKey.startsWith("uid:")) {
                 rawConn.copy(process = pkgKey, active = true)
             } else {
@@ -133,6 +134,30 @@ object ConnectionRecordStore {
                         lastSeen = nowMs,
                     )
                 }
+
+                if (lanIdentity != null) {
+                    val prevLan = lanDeltas[lanIdentity.deviceKey]
+                    lanDeltas[lanIdentity.deviceKey] = if (prevLan == null) {
+                        LanDeviceDelta(
+                            deviceKey = lanIdentity.deviceKey,
+                            macAddress = lanIdentity.macAddress,
+                            lastIp = lanIdentity.ip,
+                            uploadDelta = deltaUp,
+                            downloadDelta = deltaDown,
+                            newConnDelta = if (isNew) 1 else 0,
+                            lastSeen = nowMs,
+                        )
+                    } else {
+                        prevLan.copy(
+                            macAddress = lanIdentity.macAddress.ifBlank { prevLan.macAddress },
+                            lastIp = lanIdentity.ip.ifBlank { prevLan.lastIp },
+                            uploadDelta = prevLan.uploadDelta + deltaUp,
+                            downloadDelta = prevLan.downloadDelta + deltaDown,
+                            newConnDelta = prevLan.newConnDelta + if (isNew) 1 else 0,
+                            lastSeen = nowMs,
+                        )
+                    }
+                }
             }
         }
 
@@ -149,6 +174,12 @@ object ConnectionRecordStore {
                 profileId = profileId,
                 deltas = aggDeltas.values.toList(),
                 connectionsToUpsert = changedConnections,
+                nowMs = nowMs,
+            )
+        }
+        if (lanDeltas.isNotEmpty()) {
+            LanDeviceStore.get(context).recordBatch(
+                deltas = lanDeltas.values.toList(),
                 nowMs = nowMs,
             )
         }
@@ -172,11 +203,35 @@ object ConnectionRecordStore {
             }
         }
         val store = AppTrafficHistoryStore.get(context)
+        val lanNames = LanDeviceStore.get(context).queryAliasMap()
         return ProxyHistorySnapshot(
             profileId = profileId,
             appGroupStats = store.queryAppGroupStats(profileId, activeCounts),
             recentConnections = store.queryRecentConnections(profileId, activeIds),
+            lanDeviceNames = lanNames,
         )
+    }
+
+    @Synchronized
+    fun queryLanDevicesSnapshot(context: Context): LanDevicesSnapshot {
+        val activeDeviceCounts = HashMap<String, Int>()
+        for ((_, entry) in trackedLive) {
+            if (entry.packageKey.startsWith("lan:")) {
+                val devKey = entry.packageKey.removePrefix("lan:")
+                activeDeviceCounts[devKey] = (activeDeviceCounts[devKey] ?: 0) + 1
+            }
+        }
+        return LanDeviceStore.get(context).querySnapshot(activeDeviceCounts)
+    }
+
+    @Synchronized
+    fun renameLanDevice(context: Context, deviceKey: String, customName: String) {
+        LanDeviceStore.get(context).renameDevice(deviceKey, customName)
+    }
+
+    @Synchronized
+    fun deleteLanDevice(context: Context, deviceKey: String) {
+        LanDeviceStore.get(context).deleteDevice(deviceKey)
     }
 
     @Synchronized
