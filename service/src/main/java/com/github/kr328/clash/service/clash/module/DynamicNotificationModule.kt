@@ -52,10 +52,21 @@ class DynamicNotificationModule(service: Service) : Module<Unit>(service) {
     private var lastContentText: String? = null
     private var lastSubText: String? = null
     private var lastNotifyElapsedMs: Long = 0L
+    private var cachedNodeTitle: String? = null
+    private var lastNodeResolveElapsedMs: Long = 0L
+
+    private fun resolveTitle(forceResolveNode: Boolean): String {
+        val nowElapsed = SystemClock.elapsedRealtime()
+        if (forceResolveNode || cachedNodeTitle.isNullOrBlank() || nowElapsed - lastNodeResolveElapsedMs >= NODE_RESOLVE_INTERVAL_MS) {
+            cachedNodeTitle = ActiveNodeResolver.resolveCurrentNodeTitle()
+            lastNodeResolveElapsedMs = nowElapsed
+        }
+        return cachedNodeTitle ?: StatusProvider.currentProfile ?: "MyMetaClash"
+    }
 
     private fun update(force: Boolean = false) {
         runCatching {
-            val title = StatusProvider.currentProfile ?: "Not selected"
+            val title = resolveTitle(forceResolveNode = force)
             val now = Clash.queryTrafficNow()
             val total = Clash.queryTrafficTotal()
 
@@ -112,6 +123,11 @@ class DynamicNotificationModule(service: Service) : Module<Unit>(service) {
 
         val profileLoaded = receiveBroadcast(capacity = Channel.CONFLATED) {
             addAction(Intents.ACTION_PROFILE_LOADED)
+            addAction(Intents.ACTION_OVERRIDE_CHANGED)
+        }
+
+        ActiveNodeResolver.onSelectionChanged = {
+            wakeSignal.trySend(true)
         }
 
         launch {
@@ -128,26 +144,30 @@ class DynamicNotificationModule(service: Service) : Module<Unit>(service) {
             }
         }
 
-        // Initial immediate update
-        update(force = true)
+        try {
+            // Initial immediate update
+            update(force = true)
 
-        while (isActive) {
-            // Query PowerManager directly on every tick so missed/deferred SCREEN_ON broadcasts
-            // can never permanently stall notification updates.
-            val interactive = runCatching { powerManager?.isInteractive ?: true }.getOrDefault(true)
-            val pollInterval = if (interactive) ACTIVE_POLL_MS else IDLE_POLL_MS
+            while (isActive) {
+                // Query PowerManager directly on every tick so missed/deferred SCREEN_ON broadcasts
+                // can never permanently stall notification updates.
+                val interactive = runCatching { powerManager?.isInteractive ?: true }.getOrDefault(true)
+                val pollInterval = if (interactive) ACTIVE_POLL_MS else IDLE_POLL_MS
 
-            val forcedWake = withTimeoutOrNull(pollInterval) {
-                wakeSignal.receive()
-            } ?: false
+                val forcedWake = withTimeoutOrNull(pollInterval) {
+                    wakeSignal.receive()
+                } ?: false
 
-            val nowInteractive = runCatching { powerManager?.isInteractive ?: true }.getOrDefault(true)
-            if (nowInteractive || forcedWake) {
-                update(force = forcedWake)
-            } else {
-                // Keep loop lightweight when screen is off
-                delay(200)
+                val nowInteractive = runCatching { powerManager?.isInteractive ?: true }.getOrDefault(true)
+                if (nowInteractive || forcedWake) {
+                    update(force = forcedWake)
+                } else {
+                    // Keep loop lightweight when screen is off
+                    delay(200)
+                }
             }
+        } finally {
+            ActiveNodeResolver.onSelectionChanged = null
         }
     }
 
@@ -155,5 +175,6 @@ class DynamicNotificationModule(service: Service) : Module<Unit>(service) {
         private const val ACTIVE_POLL_MS = 1000L
         private const val IDLE_POLL_MS = 2500L
         private const val MIN_UPDATE_INTERVAL_MS = 900L
+        private const val NODE_RESOLVE_INTERVAL_MS = 3000L
     }
 }

@@ -4,6 +4,7 @@ import android.content.Context
 import com.github.kr328.clash.common.log.Log
 import com.github.kr328.clash.core.Clash
 import com.github.kr328.clash.core.model.*
+import com.github.kr328.clash.service.clash.module.ActiveNodeResolver
 import com.github.kr328.clash.service.data.ConnectionRecordStore
 import com.github.kr328.clash.service.data.LanDevicesSnapshot
 import com.github.kr328.clash.service.data.ProxyHistorySnapshot
@@ -129,6 +130,7 @@ class ClashManager(private val context: Context) : IClashManager,
 
             if (it) {
                 SelectionDao().setSelected(Selection(current, group, name))
+                ActiveNodeResolver.notifySelectionChanged()
             } else {
                 SelectionDao().removeSelected(current, group)
             }

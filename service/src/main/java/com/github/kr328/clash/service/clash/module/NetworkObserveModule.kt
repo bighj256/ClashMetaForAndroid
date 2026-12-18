@@ -118,7 +118,12 @@ class NetworkObserveModule(service: Service) : Module<Network>(service) {
 
     private fun notifyDnsChange() {
         val dnsList = (networkInfos.asSequence().minByOrNull { networkToInt(it) }?.value?.dnsList
-            ?: emptyList()).map { x -> x.asSocketAddressText(53) }
+            ?: emptyList())
+            .filterNot { addr ->
+                val host = addr.hostAddress.orEmpty()
+                host.startsWith("172.19.0.") || host.startsWith("fdfe:dcba:9876::", ignoreCase = true)
+            }
+            .map { x -> x.asSocketAddressText(53) }
         val prevDnsList = curDnsList
         if (dnsList.isNotEmpty() && prevDnsList != dnsList) {
             Log.i("notifyDnsChange $prevDnsList -> $dnsList")

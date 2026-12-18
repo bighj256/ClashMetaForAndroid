@@ -6,13 +6,84 @@ import (
 	"net"
 	"net/netip"
 	"strings"
+	"sync/atomic"
+	"time"
 
+	"github.com/metacubex/mihomo/component/proxydialer"
 	C "github.com/metacubex/mihomo/constant"
+	P "github.com/metacubex/mihomo/constant/provider"
 	LC "github.com/metacubex/mihomo/listener/config"
 	"github.com/metacubex/mihomo/listener/sing_tun"
 	"github.com/metacubex/mihomo/log"
 	"github.com/metacubex/mihomo/tunnel"
 )
+
+type fullTunnel interface {
+	C.Tunnel
+	P.Tunnel
+	proxydialer.Tunnel
+}
+
+type tunLoopbackGuard struct {
+	fullTunnel
+	prefixes4 []netip.Prefix
+	prefixes6 []netip.Prefix
+	lastWarn  atomic.Int64
+}
+
+var (
+	_ C.Tunnel           = (*tunLoopbackGuard)(nil)
+	_ P.Tunnel           = (*tunLoopbackGuard)(nil)
+	_ proxydialer.Tunnel = (*tunLoopbackGuard)(nil)
+)
+
+func (g *tunLoopbackGuard) isTunSelfDst(metadata *C.Metadata) bool {
+	if metadata == nil || !metadata.DstIP.IsValid() {
+		return false
+	}
+	ip := metadata.DstIP.Unmap()
+	if ip.Is4() {
+		for _, p := range g.prefixes4 {
+			if p.Contains(ip) {
+				return true
+			}
+		}
+	} else {
+		for _, p := range g.prefixes6 {
+			if p.Contains(ip) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func (g *tunLoopbackGuard) warnDrop(proto string, metadata *C.Metadata) {
+	now := time.Now().Unix()
+	prev := g.lastWarn.Load()
+	if now-prev >= 30 && g.lastWarn.CompareAndSwap(prev, now) {
+		log.Warnln("[LOOPBACK-GUARD] Dropped self-looping %s packet targeting TUN subnet: %s -> %s",
+			proto, metadata.SourceAddress(), metadata.RemoteAddress())
+	}
+}
+
+func (g *tunLoopbackGuard) HandleTCPConn(conn net.Conn, metadata *C.Metadata) {
+	if g.isTunSelfDst(metadata) {
+		g.warnDrop("TCP", metadata)
+		_ = conn.Close()
+		return
+	}
+	g.fullTunnel.HandleTCPConn(conn, metadata)
+}
+
+func (g *tunLoopbackGuard) HandleUDPPacket(packet C.UDPPacket, metadata *C.Metadata) {
+	if g.isTunSelfDst(metadata) {
+		g.warnDrop("UDP", metadata)
+		packet.Drop()
+		return
+	}
+	g.fullTunnel.HandleUDPPacket(packet, metadata)
+}
 
 func Start(fd int, stack, gateway, portal, dns string) (io.Closer, error) {
 	log.Debugln("TUN: fd = %d, stack = %s, gateway = %s, portal = %s, dns = %s", fd, stack, gateway, portal, dns)
@@ -67,7 +138,13 @@ func Start(fd int, stack, gateway, portal, dns string) (io.Closer, error) {
 	tunOptions, _ := json.Marshal(options)
 	log.Debugln(string(tunOptions))
 
-	listener, err := sing_tun.New(options, tunnel.Tunnel)
+	guardedTunnel := &tunLoopbackGuard{
+		fullTunnel: tunnel.Tunnel,
+		prefixes4:  prefix4,
+		prefixes6:  prefix6,
+	}
+
+	listener, err := sing_tun.New(options, guardedTunnel)
 	if err != nil {
 		log.Errorln("TUN:", err)
 		return nil, err

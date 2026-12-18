@@ -3,11 +3,14 @@ package delegate
 import (
 	"errors"
 	"fmt"
+	"net/netip"
 	"os"
 	"path/filepath"
 	"runtime/debug"
 	"strings"
+	"sync/atomic"
 	"syscall"
+	"time"
 
 	"github.com/metacubex/mihomo/component/process"
 	"github.com/metacubex/mihomo/log"
@@ -19,7 +22,14 @@ import (
 	"github.com/metacubex/mihomo/constant"
 )
 
-var errBlocked = errors.New("blocked")
+var (
+	errBlocked       = errors.New("blocked")
+	errTunLoopback   = errors.New("blocked tun self-loopback")
+	errProtectFailed = errors.New("vpn protect socket failed")
+	tunPrefix4       = netip.MustParsePrefix("172.19.0.0/30")
+	tunPrefix6       = netip.MustParsePrefix("fdfe:dcba:9876::/126")
+	lastProtectWarn  atomic.Int64
+)
 var crashOutputFile *os.File
 
 func setupCrashOutput(home string) {
@@ -85,8 +95,33 @@ func Init(home, versionName, gitVersion string, platformVersion int) {
 			return errBlocked
 		}
 
-		return conn.Control(func(fd uintptr) {
-			app.MarkSocket(int(fd))
-		})
+		// Never allow outbound sockets to dial our own TUN virtual subnet (172.19.0.0/30 or fdfe:dcba:9876::/126),
+		// which would otherwise loop back into tun0 via DIRECT (IPCIDR 172.16.0.0/12).
+		if address != "" {
+			if ap, err := netip.ParseAddrPort(address); err == nil {
+				ip := ap.Addr().Unmap()
+				if tunPrefix4.Contains(ip) || tunPrefix6.Contains(ip) {
+					return errTunLoopback
+				}
+			}
+		}
+
+		var protected bool
+		if err := conn.Control(func(fd uintptr) {
+			protected = app.MarkSocket(int(fd))
+		}); err != nil {
+			return err
+		}
+
+		if !protected {
+			now := time.Now().Unix()
+			prev := lastProtectWarn.Load()
+			if now-prev >= 10 && lastProtectWarn.CompareAndSwap(prev, now) {
+				log.Warnln("[LOOPBACK-GUARD] VpnService.protect failed for %s %s, rejecting unprotected socket", network, address)
+			}
+			return errProtectFailed
+		}
+
+		return nil
 	}
 }

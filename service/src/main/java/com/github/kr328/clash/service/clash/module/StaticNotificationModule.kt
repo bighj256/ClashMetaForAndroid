@@ -36,15 +36,16 @@ class StaticNotificationModule(service: Service) : Module<Unit>(service) {
     override suspend fun run() {
         val loaded = receiveBroadcast(capacity = Channel.CONFLATED) {
             addAction(Intents.ACTION_PROFILE_LOADED)
+            addAction(Intents.ACTION_OVERRIDE_CHANGED)
         }
 
         while (true) {
             loaded.receive()
 
-            val profileName = StatusProvider.currentProfile ?: "Not selected"
+            val nodeTitle = ActiveNodeResolver.resolveCurrentNodeTitle()
 
             val notification = builder
-                .setContentTitle(profileName)
+                .setContentTitle(nodeTitle)
                 .setContentText(service.getText(R.string.running))
                 .build()
 

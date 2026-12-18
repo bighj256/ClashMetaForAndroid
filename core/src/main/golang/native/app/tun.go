@@ -9,14 +9,14 @@ import (
 )
 
 var tunContextMu sync.RWMutex
-var markSocketImpl func(fd int)
+var markSocketImpl func(fd int) bool
 var querySocketUidImpl func(protocol int, source, target string) int
 
-func MarkSocket(fd int) {
+func MarkSocket(fd int) bool {
 	tunContextMu.RLock()
 	fn := markSocketImpl
 	tunContextMu.RUnlock()
-	fn(fd)
+	return fn(fd)
 }
 
 func QuerySocketUid(source, target net.Addr) int {
@@ -41,9 +41,10 @@ func QuerySocketUid(source, target net.Addr) int {
 	return fn(protocol, source.String(), target.String())
 }
 
-func ApplyTunContext(markSocket func(fd int), querySocketUid func(int, string, string) int) {
+func ApplyTunContext(markSocket func(fd int) bool, querySocketUid func(int, string, string) int) {
 	if markSocket == nil {
-		markSocket = func(fd int) {}
+		// When TUN is not running, outbound sockets do not need VpnService.protect
+		markSocket = func(fd int) bool { return true }
 	}
 
 	if querySocketUid == nil {
